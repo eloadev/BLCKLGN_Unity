@@ -23,5 +23,6 @@ MonoBehaviour:
   cgs: []
   sfx:
   - {fileID: 8300000, guid: 264c2e1f2d2efbe4d94bce28275d0bcd, type: 3}
-  ambiente: []
+  ambiente:
+  - {fileID: 8300000, guid: 68cdaa046a40c0d45983d22b3b563166, type: 3}
   musica: []

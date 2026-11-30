@@ -24,10 +24,11 @@
 -> presentacion
 
 = presentacion
+#amb: stop
 #transition: corte_directo
 #bg: set_tv
-#sfx: aplausos_publico
 #sprite: presentador_sonrisa
+#sfx: aplausos_publico
 —¡Señoras y señores, lo prometido es deuda! Por primera vez en la ciudad, arrancando su gira mundial con el álbum VoidStars… ¡Con ustedes, BLACK LAGOON! #speaker: presentador
 
 // Entran Alex, Bennedict y Noah
