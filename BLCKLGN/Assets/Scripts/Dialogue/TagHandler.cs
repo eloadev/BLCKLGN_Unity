@@ -128,8 +128,8 @@ public class TagHandler : MonoBehaviour
                 case "title":      MostrarTitulo(tituloEscena, valor); break;
                 case "act":        MostrarTitulo(tituloActo, valor); break;
                 case "sfx":        TocarSFX(valor); break;
-                case "amb":        CambiarLoop(fuenteAmbiente, valor, biblioteca.Ambiente); break;
-                case "bgm":        CambiarLoop(fuenteMusica, valor, biblioteca.Musica); break;
+                case "amb":        CambiarAmbiente(valor); break;
+                case "bgm":        CambiarMusica(valor); break;
                 case "wait":       espera = LeerNumero(valor, tag); break;
                 case "cam":        Reenviar(OnCamara, "cam", valor); break;
                 case "vfx":        Reenviar(OnVFX, "vfx", valor); break;
@@ -282,25 +282,46 @@ public class TagHandler : MonoBehaviour
     // ----------------------------------------------------
     // AUDIO
     // ----------------------------------------------------
-    private void TocarSFX(string id)
+
+    // Si falta el AudioManager en la escena, avisa en vez de tronar
+    private bool HayAudio()
     {
-        AudioClip clip = biblioteca.SFX(id);
-        if (clip != null) fuenteSFX.PlayOneShot(clip);
+        if (AudioManager.Instance != null) return true;
+        Debug.LogWarning("[Tags] No hay AudioManager en la escena: no se reproduce el sonido.");
+        return false;
     }
 
-    // Ambiente y música se repiten en loop. "#amb: stop" los detiene.
-    private void CambiarLoop(AudioSource fuente, string id, Func<string, AudioClip> buscar)
+    private void TocarSFX(string id)
     {
+        if (!HayAudio()) return;
+        AudioClip clip = biblioteca.SFX(id);
+        if (clip != null) AudioManager.Instance.ReproducirSFX(clip);
+    }
+
+    // Música y ambiente se repiten en loop y cambian con fade.
+    // "#bgm: stop" y "#amb: stop" los detienen.
+    private void CambiarMusica(string id)
+    {
+        if (!HayAudio()) return;
         if (id == "stop")
         {
-            fuente.Stop();
+            AudioManager.Instance.DetenerMusica();
             return;
         }
-        AudioClip clip = buscar(id);
-        if (clip == null) return;
-        fuente.clip = clip;
-        fuente.loop = true;
-        fuente.Play();
+        AudioClip clip = biblioteca.Musica(id);
+        if (clip != null) AudioManager.Instance.ReproducirMusica(clip);
+    }
+
+    private void CambiarAmbiente(string id)
+    {
+        if (!HayAudio()) return;
+        if (id == "stop")
+        {
+            AudioManager.Instance.DetenerAmbiente();
+            return;
+        }
+        AudioClip clip = biblioteca.Ambiente(id);
+        if (clip != null) AudioManager.Instance.ReproducirAmbiente(clip);
     }
 
     // ----------------------------------------------------

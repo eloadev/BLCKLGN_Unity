@@ -1,235 +1,214 @@
-// ============================================================
-// AUDIOMANAGER - BLCKLGN
-// Tres canales independientes (Music, SFX, Ambience).
-// El guion activa los sonidos por nombre: sfx: aplausos, music: tema_menu, amb: lluvia
-// ============================================================
+using System.Collections;
+using UnityEngine;
+using UnityEngine.Audio;         
+using UnityEngine.Serialization;  
 
-using System;                       
-using System.Collections;           
-using System.Collections.Generic;   
-using UnityEngine;                  
-using UnityEngine.Audio;            // Necesario para AudioMixer y AudioMixerGroup
-
-public class AudioManager : MonoBehaviour  
+// =====================================================
+// AudioManager — BLCKLGN
+// Sistema de audio con tres canales separados: música, efectos y ambiente.
+//
+// Este script SOLO reproduce audio. No lee tags ni busca archivos:
+//   - El TagHandler lee los tags del guion (#sfx:, #bgm:, #amb:),
+//     busca el clip en la BibliotecaAssets y se lo pasa a este script.
+//   - Este script lo reproduce por el canal correcto y controla su volumen.
+//
+// Cada canal sale por su propio grupo del AudioMixer, así que cada
+// uno tiene su volumen independiente (de 0 a 1).
+//
+// Uso desde otros scripts:
+//   AudioManager.Instance.ReproducirSFX(clip);
+//   AudioManager.Instance.ReproducirMusica(clip);
+//   AudioManager.Instance.DetenerAmbiente();
+//   AudioManager.Instance.PonerVolumenMusica(0.5f);
+//
+// Si falta algo en el Inspector, sale un error rojo en la consola.
+// =====================================================
+public class AudioManager : MonoBehaviour
 {
+    // Instancia única: así cualquier script lo llama sin buscarlo en la escena
     public static AudioManager Instance { get; private set; }
 
-    // ---------- CLASE AUXILIAR ----------
+    [Header("Mixer")]
+    [Tooltip("Arrastra aquí el AudioMixer")]
+    [SerializeField] private AudioMixer mixer;
+    [Tooltip("Arrastra el GRUPO Music (no el mixer completo)")]
+    [FormerlySerializedAs("music_group")]
+    [SerializeField] private AudioMixerGroup grupoMusica;
+    [Tooltip("Arrastra el GRUPO SFX (no el mixer completo)")]
+    [FormerlySerializedAs("sfx_group")]
+    [SerializeField] private AudioMixerGroup grupoSFX;
+    [Tooltip("Arrastra el GRUPO Ambience (no el mixer completo)")]
+    [FormerlySerializedAs("ambience_group")]
+    [SerializeField] private AudioMixerGroup grupoAmbiente;
 
-    [Serializable]                  // Hace que Unity pueda mostrar y guardar esta clase en el Inspector
-    public class NamedClip          // Une un nombre (el que usa el guion) con un clip de audio
-    {
-        public string name;         // Nombre con el que el guion llama al sonido
-        public AudioClip clip;      // El archivo de audio
-    }
-
-    // ---------- CAMPOS DEL INSPECTOR ----------
-
-    // El mixer y sus grupos se asignan a mano en el Inspector (arrastrando el grupo, no el mixer completo).
-    // Cada canal sale por su propio grupo para poder controlar su volumen por separado.
-    [Header("Mixer")]                                   // Título que se ve en el Inspector
-    [SerializeField] private AudioMixer mixer;          // El mixer completo (para cambiar volúmenes)
-    [SerializeField] private AudioMixerGroup music_group;     // Grupo Music
-    [SerializeField] private AudioMixerGroup sfx_group;       // Grupo SFX
-    [SerializeField] private AudioMixerGroup ambience_group;  // Grupo Ambience
-
-    // Deben coincidir exactamente (mayúsculas y guion bajo) con los nombres en Exposed Parameters.
-    // Si no coinciden, SetFloat falla sin avisar y el volumen no cambia.
     [Header("Parámetros expuestos en el Mixer")]
-    [SerializeField] private string music_param = "Music_Vol";
-    [SerializeField] private string sfx_param = "SFX_Vol";
-    [SerializeField] private string ambience_param = "Ambience_Vol";
+    [Tooltip("Deben llamarse EXACTAMENTE igual que en Exposed Parameters (mayúsculas y guion bajo)")]
+    [FormerlySerializedAs("music_param")]
+    [SerializeField] private string parametroMusica = "Music_Vol";
+    [FormerlySerializedAs("sfx_param")]
+    [SerializeField] private string parametroSFX = "SFX_Vol";
+    [FormerlySerializedAs("ambience_param")]
+    [SerializeField] private string parametroAmbiente = "Ambience_Vol";
 
-    // Las listas son lo que tú llenas a mano en el Inspector (nombre + clip)
-    [Header("Biblioteca de sonidos")]
-    [SerializeField] private List<NamedClip> music = new List<NamedClip>();     // Sonidos de música
-    [SerializeField] private List<NamedClip> sfx = new List<NamedClip>();       // Efectos de sonido
-    [SerializeField] private List<NamedClip> ambience = new List<NamedClip>();  // Sonidos ambiente
+    // Un reproductor por canal (se crean solos en Awake)
+    private AudioSource fuenteMusica;
+    private AudioSource fuenteSFX;
+    private AudioSource fuenteAmbiente;
 
-    // ---------- CAMPOS INTERNOS ----------
+    // Guardan el fade en curso de cada loop, para cancelarlo si llega otro cambio
+    private Coroutine fadeMusica;
+    private Coroutine fadeAmbiente;
 
-    // Los diccionarios son los que usa el código para buscar un clip por su nombre.
-    // Empiezan vacíos y se llenan en Awake copiando lo que hay en las listas.
-    // readonly = la variable no puede apuntar a otro diccionario, pero sí puedes agregarle elementos.
-    private readonly Dictionary<string, AudioClip> music_lib = new Dictionary<string, AudioClip>();
-    private readonly Dictionary<string, AudioClip> sfx_lib = new Dictionary<string, AudioClip>();
-    private readonly Dictionary<string, AudioClip> amb_lib = new Dictionary<string, AudioClip>();
-
-    private AudioSource music_source;      // Reproductor del canal de música
-    private AudioSource ambience_source;   // Reproductor del canal de ambiente
-    private AudioSource sfx_source;        // Reproductor del canal de efectos
-
-    private Coroutine music_fade;          // Guarda el fade de música en curso (para cancelarlo si llega otro)
-    private Coroutine ambience_fade;       // Lo mismo para el ambiente
-
-    // ---------- INICIALIZACIÓN ----------
-
-    // Awake lo llama Unity solo, una vez, al crearse el objeto y antes de Start
     private void Awake()
     {
-        // Si ya existe otro AudioManager, este sobra: se destruye y se sale del método
-        if (Instance != null && Instance != this) { Destroy(gameObject); return; }
-        Instance = this;                  // Este es el AudioManager oficial
-        DontDestroyOnLoad(gameObject);    // No se destruye al cambiar de escena (el audio no se corta)
+        // Si ya existe otro AudioManager, este sobra: se destruye y no hace nada más
+        if (Instance != null && Instance != this)
+        {
+            Debug.LogWarning("[Audio] Ya existe un AudioManager: se destruye este duplicado.");
+            Destroy(gameObject);
+            return;
+        }
 
-        // Crea un reproductor por canal, conectado a su grupo del mixer (true = hace loop)
-        music_source = Create_Source("MusicSource", music_group, true);
-        ambience_source = Create_Source("AmbienceSource", ambience_group, true);
-        sfx_source = Create_Source("SFXSource", sfx_group, false);
+        Instance = this;
+        DontDestroyOnLoad(gameObject); // el audio no se corta al cambiar de escena
 
-        // Copia cada lista (Inspector) a su diccionario (búsqueda rápida)
-        Build_Library(music, music_lib);
-        Build_Library(sfx, sfx_lib);
-        Build_Library(ambience, amb_lib);
+        // Avisos si falta algo en el Inspector (así no falla en silencio)
+        if (mixer == null) Debug.LogError("[Audio] Falta asignar el AudioMixer en el AudioManager.");
+        if (grupoMusica == null) Debug.LogError("[Audio] Falta asignar el grupo Music en el AudioManager.");
+        if (grupoSFX == null) Debug.LogError("[Audio] Falta asignar el grupo SFX en el AudioManager.");
+        if (grupoAmbiente == null) Debug.LogError("[Audio] Falta asignar el grupo Ambience en el AudioManager.");
+
+        // true = el canal se repite en loop (música y ambiente); SFX suena una vez
+        fuenteMusica = CrearFuente("FuenteMusica", grupoMusica, true);
+        fuenteSFX = CrearFuente("FuenteSFX", grupoSFX, false);
+        fuenteAmbiente = CrearFuente("FuenteAmbiente", grupoAmbiente, true);
     }
 
-    // Start corre después de Awake, justo antes del primer frame
     private void Start()
     {
-        // Restaura los volúmenes guardados (0.8 por defecto si es la primera vez)
-        SetVolume(music_param, PlayerPrefs.GetFloat(music_param, 0.8f));
-        SetVolume(sfx_param, PlayerPrefs.GetFloat(sfx_param, 0.8f));
-        SetVolume(ambience_param, PlayerPrefs.GetFloat(ambience_param, 0.8f));
+        // Restaura los volúmenes guardados (0.8 la primera vez que se juega)
+        Debug.Log($"[Audio] Volumen guardado -> música: {PlayerPrefs.GetFloat(parametroMusica, 0.8f)}, SFX: {PlayerPrefs.GetFloat(parametroSFX, 0.8f)}, ambiente: {PlayerPrefs.GetFloat(parametroAmbiente, 0.8f)}");
+        PonerVolumen(parametroMusica, PlayerPrefs.GetFloat(parametroMusica, 0.8f));
+        PonerVolumen(parametroSFX, PlayerPrefs.GetFloat(parametroSFX, 0.8f));
+        PonerVolumen(parametroAmbiente, PlayerPrefs.GetFloat(parametroAmbiente, 0.8f));
     }
 
-    // Crea un GameObject hijo con un AudioSource ya conectado a un grupo del mixer
-    private AudioSource Create_Source(string objName, AudioMixerGroup group, bool loop)
+    // Crea un objeto hijo con un AudioSource conectado a un grupo del mixer.
+    // Esa conexión es lo que hace que el volumen del mixer afecte a este canal.
+    private AudioSource CrearFuente(string nombre, AudioMixerGroup grupo, bool loop)
     {
-        var go = new GameObject(objName);               // Crea un objeto vacío con ese nombre
-        go.transform.SetParent(transform);              // Lo pone como hijo del AudioManager
-        var src = go.AddComponent<AudioSource>();       // Le añade un AudioSource
-        src.outputAudioMixerGroup = group;              // Lo conecta al grupo: así el mixer controla su volumen
-        src.loop = loop;                                // Música y ambiente se repiten; SFX no
-        src.playOnAwake = false;                        // No suena solo al arrancar
-        return src;                                     // Devuelve el AudioSource creado
+        GameObject go = new GameObject(nombre);
+        go.transform.SetParent(transform);
+
+        AudioSource fuente = go.AddComponent<AudioSource>();
+        fuente.outputAudioMixerGroup = grupo;
+        fuente.loop = loop;
+        fuente.playOnAwake = false; // no suena solo al arrancar
+        return fuente;
     }
 
-    // Copia una lista de NamedClip a un diccionario nombre -> clip
-    private void Build_Library(List<NamedClip> list, Dictionary<string, AudioClip> dict)
+    // ----------------------------------------------------
+    // REPRODUCCIÓN (el TagHandler llama estas funciones)
+    // El parámetro "fade" son los segundos que dura la transición.
+    // ----------------------------------------------------
+
+    // Efecto de una sola vez. Varios pueden sonar a la vez.
+    public void ReproducirSFX(AudioClip clip)
     {
-        foreach (var item in list)   // Recorre cada fila de la lista
-        {
-            // Salta filas incompletas (sin nombre o sin clip)
-            if (item == null || string.IsNullOrWhiteSpace(item.name) || item.clip == null) continue;
-            // Guarda el clip con el nombre sin espacios y en minúsculas, para que "Aplausos " = "aplausos"
-            dict[item.name.Trim().ToLowerInvariant()] = item.clip;
-        }
+        if (clip == null) return;
+        fuenteSFX.PlayOneShot(clip);
     }
 
-    // Busca un clip por nombre. Devuelve true si lo encuentra (y lo entrega en "clip")
-    private bool Try_Get(Dictionary<string, AudioClip> lib, string clip_name, string tipo, out AudioClip clip)
+    // Cambia la música con fade. Si ya suena esa misma, no la reinicia.
+    public void ReproducirMusica(AudioClip clip, float fade = 1f)
     {
-        clip = null;                                            // Valor inicial por si no se encuentra
-        if (string.IsNullOrWhiteSpace(clip_name)) return false;  // Nombre vacío: no hay nada que buscar
-        // Normaliza el nombre igual que en BuildLibrary y lo busca
-        if (lib.TryGetValue(clip_name.Trim().ToLowerInvariant(), out clip)) return true;
-        // Si no existe, avisa en la consola con el nombre que falló
-        Debug.LogWarning($"[AudioManager] No existe el {tipo} '{clip_name}'. Revisa la biblioteca o la etiqueta del guion.");
-        return false;
+        if (clip == null) return;
+        if (fuenteMusica.clip == clip && fuenteMusica.isPlaying) return;
+        CambiarLoop(ref fadeMusica, fuenteMusica, clip, fade);
     }
 
-    // ---------- REPRODUCCIÓN ----------
-
-    public void Play_Music(string clipName, float fade = 1f)
+    public void DetenerMusica(float fade = 1f)
     {
-        if (!Try_Get(music_lib, clipName, "bgm", out var clip)) return;     // Si no existe, sale
-        if (music_source.clip == clip && music_source.isPlaying) return;      // Si ya suena esa, no la reinicia
-        Switch_Loop(ref music_fade, music_source, clip, fade);                 // Cambia con fade
+        CambiarLoop(ref fadeMusica, fuenteMusica, null, fade);
     }
 
-    // Detener la música con fade (clip null = silencio)
-    public void Stop_Music(float fade = 1f) => Switch_Loop(ref music_fade, music_source, null, fade);
-
-    public void Play_Ambience(string clipName, float fade = 1.5f)
+    // Cambia el ambiente con fade. Si ya suena ese mismo, no lo reinicia.
+    public void ReproducirAmbiente(AudioClip clip, float fade = 1.5f)
     {
-        if (!Try_Get(amb_lib, clipName, "ambience", out var clip)) return;
-        if (ambience_source.clip == clip && ambience_source.isPlaying) return;
-        Switch_Loop(ref ambience_fade, ambience_source, clip, fade);
+        if (clip == null) return;
+        if (fuenteAmbiente.clip == clip && fuenteAmbiente.isPlaying) return;
+        CambiarLoop(ref fadeAmbiente, fuenteAmbiente, clip, fade);
     }
 
-    public void Stop_Ambience(float fade = 1.5f) => Switch_Loop(ref ambience_fade, ambience_source, null, fade);
-
-    public void Play_SFX(string clipName)
+    public void DetenerAmbiente(float fade = 1.5f)
     {
-        if (!Try_Get(sfx_lib, clipName, "sfx", out var clip)) return;
-        sfx_source.PlayOneShot(clip);    // Suena una vez y permite que varios SFX se solapen
+        CambiarLoop(ref fadeAmbiente, fuenteAmbiente, null, fade);
     }
 
-    // Cancela el fade anterior (si lo hay) e inicia uno nuevo
-    private void Switch_Loop(ref Coroutine handle, AudioSource src, AudioClip next, float fade)
+    // ----------------------------------------------------
+    // FADES
+    // ----------------------------------------------------
+
+    // Cancela el fade anterior (si lo hay) e inicia uno nuevo.
+    // Así dos fades no se pelean por el mismo canal.
+    private void CambiarLoop(ref Coroutine actual, AudioSource fuente, AudioClip siguiente, float fade)
     {
-        if (handle != null) StopCoroutine(handle);          // Evita dos fades peleando por el mismo canal
-        handle = StartCoroutine(FadeSwitch(src, next, fade));
+        if (actual != null) StopCoroutine(actual);
+        actual = StartCoroutine(FadeCambio(fuente, siguiente, fade));
     }
 
-    // Corrutina: baja el volumen, cambia el clip y lo sube de nuevo
-    // (el volume del AudioSource es solo para el fade; el volumen del jugador vive en el Mixer)
-    private IEnumerator FadeSwitch(AudioSource src, AudioClip next, float fade)
+    // Baja el volumen, cambia el clip y lo sube de nuevo.
+    // Si "siguiente" es null, solo baja y se detiene (es un Detener).
+    // El volume del AudioSource es solo para el fade; el volumen que
+    // controla el jugador vive en el Mixer.
+    private IEnumerator FadeCambio(AudioSource fuente, AudioClip siguiente, float fade)
     {
-        float start = src.volume;   // Volumen desde el que empieza a bajar
-
         // Fade out: baja poco a poco mientras suene algo
-        for (float t = 0; t < fade && src.isPlaying; t += Time.unscaledDeltaTime)
+        float inicio = fuente.volume;
+        for (float t = 0f; t < fade && fuente.isPlaying; t += Time.unscaledDeltaTime)
         {
-            src.volume = Mathf.Lerp(start, 0f, t / fade);   // Interpola de "start" a 0
-            yield return null;                              // Espera al siguiente frame
-        }
-        src.Stop();   // Silencio total
-
-        // Si no hay clip nuevo (era un Stop), restaura el volumen y termina
-        if (next == null) { src.volume = 1f; yield break; }
-
-        src.clip = next;     // Pone el clip nuevo
-        src.volume = 0f;     // Empieza en silencio
-        src.Play();          // Lo reproduce
-
-        // Fade in: sube poco a poco hasta el volumen completo
-        for (float t = 0; t < fade; t += Time.unscaledDeltaTime)
-        {
-            src.volume = Mathf.Lerp(0f, 1f, t / fade);
+            fuente.volume = Mathf.Lerp(inicio, 0f, t / fade);
             yield return null;
         }
-        src.volume = 1f;     // Asegura el valor final exacto
-    }
+        fuente.Stop();
 
-    // ---------- VOLUMEN POR CANAL (slider 0..1) ----------
-
-    // Estas tres son las que conectas al On Value Changed de cada Slider
-    public void SetMusicVolume(float v) => SetVolume(music_param, v);
-    public void SetSFXVolume(float v) => SetVolume(sfx_param, v);
-    public void SetAmbienceVolume(float v) => SetVolume(ambience_param, v);
-
-    private void SetVolume(string param, float linear)
-    {
-        // El Mixer trabaja en decibeles: convierte 0..1 lineal a -80..0 dB
-        // (Clamp evita 0, porque el logaritmo de 0 no existe)
-        float db = Mathf.Log10(Mathf.Clamp(linear, 0.0001f, 1f)) * 20f;
-        mixer.SetFloat(param, db);              // Cambia el parámetro expuesto del mixer
-        PlayerPrefs.SetFloat(param, linear);    // Guarda el valor para la próxima vez
-    }
-
-    // ---------- CONEXIÓN CON EL GUION ----------
-
-    // Recibe una etiqueta del guion. Acepta "sfx:aplausos", "sfx aplausos" o "sfx: aplausos".
-    // Usa "music: stop" / "amb: stop" para detener un canal.
-    public void Handle_Tag(string tag)
-    {
-        if (string.IsNullOrWhiteSpace(tag)) return;     // Etiqueta vacía: no hace nada
-
-        tag = tag.Trim().TrimStart('#');                // Quita espacios y el # inicial si lo trae
-        int split = tag.IndexOfAny(new[] { ':', ' ' }); // Posición del primer ":" o espacio (separa tipo y nombre)
-        if (split <= 0) { Debug.LogWarning($"[AudioManager] Etiqueta mal formada: '{tag}'"); return; }
-
-        string kind = tag.Substring(0, split).Trim().ToLowerInvariant();   // Lo de antes del separador: sfx, music o amb
-        string value = tag.Substring(split + 1).Trim();                    // Lo de después: el nombre del sonido
-        bool stop = value.Equals("stop", StringComparison.OrdinalIgnoreCase);  // ¿Pide detener el canal?
-
-        switch (kind)   // Decide qué función llamar según el tipo
+        if (siguiente == null)
         {
-            case "sfx": Play_SFX(value); break;
-            case "bgm": if (stop) Stop_Music(); else Play_Music(value); break;
-            case "amb": if (stop) Stop_Ambience(); else Play_Ambience(value); break;
-                // Otras etiquetas (bg, name...) no son de audio: se ignoran aquí
+            fuente.volume = 1f;
+            yield break;
         }
+
+        // Fade in: empieza en silencio y sube hasta el volumen completo
+        fuente.clip = siguiente;
+        fuente.volume = 0f;
+        fuente.Play();
+        for (float t = 0f; t < fade; t += Time.unscaledDeltaTime)
+        {
+            fuente.volume = Mathf.Lerp(0f, 1f, t / fade);
+            yield return null;
+        }
+        fuente.volume = 1f;
+    }
+
+    // ----------------------------------------------------
+    // VOLUMEN POR CANAL (de 0 a 1, para los sliders del menú)
+    // ----------------------------------------------------
+    public void PonerVolumenMusica(float v) { PonerVolumen(parametroMusica, v); }
+    public void PonerVolumenSFX(float v) { PonerVolumen(parametroSFX, v); }
+    public void PonerVolumenAmbiente(float v) { PonerVolumen(parametroAmbiente, v); }
+
+    private void PonerVolumen(string parametro, float lineal)
+    {
+        if (mixer == null) return;
+
+        // El Mixer trabaja en decibeles: 0..1 se convierte a -80..0 dB.
+        // El Clamp evita el 0, porque el logaritmo de 0 no existe.
+        float db = Mathf.Log10(Mathf.Clamp(lineal, 0.0001f, 1f)) * 20f;
+
+        // SetFloat devuelve false si el parámetro expuesto no existe
+        if (!mixer.SetFloat(parametro, db))
+            Debug.LogWarning($"[Audio] No existe el parámetro expuesto '{parametro}' en el mixer. ¿Está mal escrito?");
+
+        PlayerPrefs.SetFloat(parametro, lineal); // se recuerda para la próxima vez
     }
 }

@@ -21,6 +21,7 @@ MonoBehaviour:
   fondos: []
   personajes: []
   cgs: []
-  sfx: []
+  sfx:
+  - {fileID: 8300000, guid: 264c2e1f2d2efbe4d94bce28275d0bcd, type: 3}
   ambiente: []
   musica: []
