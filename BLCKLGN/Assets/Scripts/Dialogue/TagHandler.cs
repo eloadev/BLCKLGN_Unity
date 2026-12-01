@@ -294,6 +294,11 @@ public class TagHandler : MonoBehaviour
     private void TocarSFX(string id)
     {
         if (!HayAudio()) return;
+        if (id == "stop")
+        {
+            AudioManager.Instance.DetenerSFX();
+            return;
+        }
         AudioClip clip = biblioteca.SFX(id);
         if (clip != null) AudioManager.Instance.ReproducirSFX(clip);
     }

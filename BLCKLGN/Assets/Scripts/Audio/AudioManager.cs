@@ -58,6 +58,7 @@ public class AudioManager : MonoBehaviour
     // Guardan el fade en curso de cada loop, para cancelarlo si llega otro cambio
     private Coroutine fadeMusica;
     private Coroutine fadeAmbiente;
+    private Coroutine fadeSFX;
 
     private void Awake()
     {
@@ -116,12 +117,25 @@ public class AudioManager : MonoBehaviour
     public void ReproducirSFX(AudioClip clip)
     {
         if (clip == null) return;
+
+        // Si había un fade apagando los efectos, se cancela para que este suene normal
+        if (fadeSFX != null)
+        {
+            StopCoroutine(fadeSFX);
+            fadeSFX = null;
+            fuenteSFX.volume = 1f;
+        }
         fuenteSFX.PlayOneShot(clip);
+    }
+
+    public void DetenerSFX(float fade = 0.5f)
+    {
+        CambiarLoop(ref fadeSFX, fuenteSFX, null, fade);
     }
 
     // Cambia la música con fade. Si ya suena esa misma, no la reinicia.
     public void ReproducirMusica(AudioClip clip, float fade = 1f)
-    {
+    {   
         if (clip == null) return;
         if (fuenteMusica.clip == clip && fuenteMusica.isPlaying) return;
         CambiarLoop(ref fadeMusica, fuenteMusica, clip, fade);
