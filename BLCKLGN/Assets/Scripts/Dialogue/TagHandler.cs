@@ -21,6 +21,7 @@ using TMPro;
 //                              los maneja el PersonajesSet: ver ese script)
 //   #expr: noah irritacion -> cambia la expresión (sin set: noah_irritacion en el Canvas)
 //   #cam: close_alex       -> cambia de plano de cámara (ver PlanosCamara)
+//   #pan / #zoom / #shake  -> movimientos de cámara (ver MovimientosCamara)
 //   #cg: anomalia_cristal  -> Assets/Art/CG/.../anomalia_cristal
 //   #sfx: aplausos_publico -> Assets/Audio/SFX/.../aplausos_publico
 //   #amb: foro_zumbido     -> Assets/Audio/Ambience/.../foro_zumbido
@@ -61,6 +62,8 @@ public class TagHandler : MonoBehaviour
     [SerializeField] private PersonajesSet personajesSet;
     [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
     [SerializeField] private PlanosCamara planosCamara;
+    [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
+    [SerializeField] private MovimientosCamara movimientosCamara;
 
     [Header("Audio")]
     [SerializeField] private AudioSource fuenteSFX;
@@ -170,6 +173,9 @@ public class TagHandler : MonoBehaviour
                     if (planosCamara != null) planosCamara.CambiarPlano(valor);
                     else Reenviar(OnCamara, "cam", valor);
                     break;
+                case "pan":        MoverCamara(clave, valor); break;
+                case "zoom":       MoverCamara(clave, valor); break;
+                case "shake":      MoverCamara(clave, valor); break;
                 case "vfx":        Reenviar(OnVFX, "vfx", valor); break;
                 case "transition": Reenviar(OnTransicion, "transition", valor); break;
                 default:
@@ -279,6 +285,21 @@ public class TagHandler : MonoBehaviour
         // El Fondo del Canvas se dibuja encima de todo: con un set cargado se oculta
         if (gestorSets.CargarSet(id) && fondo != null)
             fondo.gameObject.SetActive(false);
+    }
+
+    // #pan, #zoom y #shake (Sprint 2, movimientos de cámara)
+    private void MoverCamara(string clave, string valor)
+    {
+        if (movimientosCamara == null) movimientosCamara = FindFirstObjectByType<MovimientosCamara>();
+        if (movimientosCamara == null)
+        {
+            Debug.LogWarning($"[Tags] #{clave}: {valor} — no hay MovimientosCamara en la escena. " +
+                             "Usa BLCKLGN > Sets > Agregar sistemas 2.5D a la escena abierta.");
+            return;
+        }
+        if (clave == "pan") movimientosCamara.Panear(valor);
+        else if (clave == "zoom") movimientosCamara.Zoom(valor);
+        else movimientosCamara.Temblar(valor);
     }
 
     // Hay un set 2.5D a la vista (cargado y sin un #bg encima):

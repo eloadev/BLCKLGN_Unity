@@ -453,10 +453,11 @@ public class PersonajesSet : MonoBehaviour
             Transform p = set.BuscarPunto(nombre);
             if (p != null && !ocupados.Contains(p)) return p;
         }
+        // Los puntos "entrada..." (fuera de cuadro) solo se usan si el guion los pide
         Transform contenedor = set.Puntos;
         if (contenedor != null)
             foreach (Transform p in contenedor)
-                if (!ocupados.Contains(p)) return p;
+                if (!ocupados.Contains(p) && !p.name.StartsWith("entrada")) return p;
         return null;
     }
 

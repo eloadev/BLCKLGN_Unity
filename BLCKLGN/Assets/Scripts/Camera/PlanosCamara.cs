@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -48,6 +49,9 @@ public class PlanosCamara : MonoBehaviour
     private int cuadroCambioSet = -1;
 
     public CinemachineCamera PlanoActual => planoActual;
+
+    // (plano anterior, plano nuevo). Lo usa MovimientosCamara.
+    public event Action<CinemachineCamera, CinemachineCamera> OnPlanoCambiado;
 
     // ----------------------------------------------------
     // INICIO
@@ -121,7 +125,7 @@ public class PlanosCamara : MonoBehaviour
     // "close_alex" (corte) o "general 1.5" (transición de 1.5 s)
     public void CambiarPlano(string valor)
     {
-        string[] partes = valor.Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries);
+        string[] partes = valor.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         if (partes.Length == 0)
         {
             Debug.LogWarning("[Camara] #cam vacío. Ejemplo: #cam: close_alex  ·  #cam: general 1.5");
@@ -176,7 +180,9 @@ public class PlanosCamara : MonoBehaviour
 
         foreach (CinemachineCamera cm in Planos(set))
             cm.Priority = cm == plano ? PrioridadActiva : PrioridadInactiva;
+        CinemachineCamera anterior = planoActual;
         planoActual = plano;
+        OnPlanoCambiado?.Invoke(anterior, plano);
     }
 
     // ----------------------------------------------------
