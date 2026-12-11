@@ -17,8 +17,9 @@ using TMPro;
 // REGLA DE ASSETS: el nombre del archivo = el valor del tag.
 //   #bg: set_tv            -> Assets/Art/Backgrounds/.../set_tv
 //   #sprite: roses_botella -> Assets/Art/Characters/.../roses_botella
-//                             (con un set 2.5D cargado, #sprite y #hide los
-//                              maneja el PersonajesSet: ver ese script)
+//                             (con un set 2.5D cargado, #sprite, #hide y #expr
+//                              los maneja el PersonajesSet: ver ese script)
+//   #expr: noah irritacion -> cambia la expresión (sin set: noah_irritacion en el Canvas)
 //   #cg: anomalia_cristal  -> Assets/Art/CG/.../anomalia_cristal
 //   #sfx: aplausos_publico -> Assets/Audio/SFX/.../aplausos_publico
 //   #amb: foro_zumbido     -> Assets/Audio/Ambience/.../foro_zumbido
@@ -148,6 +149,10 @@ public class TagHandler : MonoBehaviour
                 case "hide":
                     if (EnModoSet()) personajesSet.ProcesarHide(valor);
                     else OcultarPersonaje(valor);
+                    break;
+                case "expr":
+                    if (EnModoSet()) personajesSet.ProcesarExpr(valor);
+                    else MostrarPersonaje(ExprComoNombre(valor));
                     break;
                 case "cg":         MostrarCG(valor); break;
                 case "title":      MostrarTitulo(tituloEscena, valor); break;
@@ -318,6 +323,14 @@ public class TagHandler : MonoBehaviour
             personajesEnPantalla[personaje] = img;
         }
         img.sprite = s;
+    }
+
+    // Sin set: "#expr: noah irritacion" muestra noah_irritacion en el Canvas, como #sprite
+    private static string ExprComoNombre(string valor)
+    {
+        string[] partes = valor.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        string nombre = string.Join("_", partes).ToLowerInvariant();
+        return nombre.StartsWith("chr_") ? nombre.Substring(4) : nombre;
     }
 
     // "#hide: alex" quita a Alex.  "#hide: todos" limpia la pantalla.

@@ -5,7 +5,8 @@ using UnityEngine;
 
 // =====================================================
 // PersonajesSet — BLCKLGN
-// Sprint 2, tarjeta "Personajes dentro del set".
+// Sprint 2, tarjetas "Personajes dentro del set" y
+// "Expresiones y cambios de ánimo".
 //
 // Pone a los personajes DENTRO del set 2.5D cargado: entran, salen y
 // se colocan en los puntos del set (Puntos > izquierda, centro...),
@@ -18,7 +19,11 @@ using UnityEngine;
 //   #sprite: alex_burla        entra en un punto libre con el sprite chr_alex_burla,
 //                              o, si ya está, cambia a ese sprite
 //   #sprite: alex salir        sale con fade
+//   #sprite: roses izquierda burla   entra en 'izquierda' ya con burla
+//   #sprite: roses burla       si 'burla' no es un punto pero sí una expresión, es expresión
 //   #hide: alex  ·  #hide: todos
+//   #expr: noah irritacion     cambia a chr_noah_irritacion sin parpadear ni brincar
+//   #expr: noah_irritacion · #expr: chr_noah_irritacion   igual (el nombre del archivo)
 //
 // Se agrega a la escena con BLCKLGN > Sets > Agregar sistemas 2.5D
 // a la escena abierta (va en el mismo objeto que el GestorSets).
@@ -41,6 +46,10 @@ public class PersonajesSet : MonoBehaviour
     [Tooltip("Segundos para caminar de un punto a otro")]
     [Min(0f)] [SerializeField] private float duracionMovimiento = 0.4f;
 
+    [Header("Expresiones")]
+    [Tooltip("Segundos en que la expresión anterior se desvanece encima de la nueva (0 = cambio instantáneo)")]
+    [Min(0f)] [SerializeField] private float duracionCambioExpresion = 0.12f;
+
     [Header("Quién habla")]
     [Tooltip("Brillo de los que no hablan (1 = normal, 0 = negro)")]
     [Range(0f, 1f)] [SerializeField] private float brilloOscurecido = 0.45f;
@@ -54,6 +63,24 @@ public class PersonajesSet : MonoBehaviour
 
     private readonly Dictionary<string, PersonajeEnSet> enEscena = new Dictionary<string, PersonajeEnSet>();
     private readonly HashSet<string> avisadosSinArte = new HashSet<string>();
+    private readonly HashSet<string> avisadosFueraDeGuia = new HashSet<string>();
+
+    // Expresiones mínimas de la Guía de nombres. Mientras un personaje no tiene arte,
+    // el #expr se revisa contra esta lista, así los errores del guion salen desde ahora.
+    // Si la Guía cambia, actualizar aquí.
+    private static readonly Dictionary<string, string[]> expresionesGuia = new Dictionary<string, string[]>
+    {
+        { "oliver",      new[] { "neutral", "frustracion", "enojo", "desconcierto", "decaimiento", "terror" } },
+        { "alex",        new[] { "neutral", "enojo", "burla", "vacio", "fumando" } },
+        { "benny",       new[] { "neutral", "burla", "seriedad", "reto", "dormido", "enojo" } },
+        { "noah",        new[] { "neutral", "burla", "irritacion", "dormido" } },
+        { "roses",       new[] { "neutral", "risa", "burla", "cinismo", "seguridad" } },
+        { "presentador", new[] { "sonrisa", "nervios", "sorpresa", "incredulidad" } },
+        { "stiller",     new[] { "cinismo", "burla", "enojo", "dolor" } },
+        { "asistente",   new[] { "neutral", "llanto" } },
+        { "estudiante1", new[] { "neutral", "burla", "seriedad" } },
+        { "estudiante2", new[] { "neutral", "burla", "seriedad" } },
+    };
     private SetEscena setDeLosPersonajes;
     private string hablante; // null = narración (nadie se oscurece)
 
@@ -132,37 +159,46 @@ public class PersonajesSet : MonoBehaviour
             Debug.LogWarning("[Personajes] #sprite vacío. Ejemplo: #sprite: alex izquierda");
             return;
         }
-        if (partes.Length > 2)
-            Debug.LogWarning($"[Personajes] #sprite: {valor} — sobra '{string.Join(" ", partes.Skip(2))}'. " +
-                             "El formato es #sprite: personaje punto.");
-
-        SepararIdExpresion(partes[0], out string id, out string expresion);
-        string accion = partes.Length > 1 ? partes[1].ToLowerInvariant() : "";
 
         SetEscena set = SetActual();
+        SepararIdExpresion(partes[0], out string id, out string expresion);
         if (set == null)
         {
             Debug.LogWarning($"[Personajes] '{id}' no puede entrar: no hay un set cargado. Pon un #set antes.");
             return;
         }
 
-        if (accion == "salir")
+        // Lo que sigue al personaje: 'salir', un punto del set y/o una expresión, en cualquier orden.
+        // Una palabra que no es punto pero sí expresión conocida se toma como expresión.
+        string punto = null;
+        bool salir = false;
+        for (int i = 1; i < partes.Length; i++)
+        {
+            string p = partes[i].ToLowerInvariant();
+            if (p == "salir") salir = true;
+            else if (punto == null && (set.BuscarPunto(p) != null || !EsExpresionConocida(id, p))) punto = p;
+            else if (expresion == null) expresion = p;
+            else Debug.LogWarning($"[Personajes] #sprite: {valor} — sobra '{partes[i]}'. " +
+                                  "El formato es #sprite: personaje punto expresión.");
+        }
+
+        if (salir)
         {
             Sacar(id);
             return;
         }
 
-        // Ya está en escena: cambia de sprite y/o camina a otro punto
+        // Ya está en escena: cambia de expresión y/o camina a otro punto
         if (enEscena.TryGetValue(id, out PersonajeEnSet presente) && presente != null)
         {
-            if (expresion != null) CambiarSprite(presente, expresion);
-            if (accion != "")
+            if (expresion != null) CambiarExpresion(presente, expresion);
+            if (punto != null)
             {
-                Transform punto = BuscarPuntoConAviso(set, accion, id);
-                if (punto != null && punto != presente.Punto)
+                Transform destinoPresente = BuscarPuntoConAviso(set, punto, id);
+                if (destinoPresente != null && destinoPresente != presente.Punto)
                 {
-                    AvisarSiOcupado(punto, id);
-                    presente.MoverA(punto, duracionMovimiento);
+                    AvisarSiOcupado(destinoPresente, id);
+                    presente.MoverA(destinoPresente, duracionMovimiento);
                 }
             }
             return;
@@ -170,9 +206,9 @@ public class PersonajesSet : MonoBehaviour
 
         // Entra
         Transform destino;
-        if (accion != "")
+        if (punto != null)
         {
-            destino = BuscarPuntoConAviso(set, accion, id);
+            destino = BuscarPuntoConAviso(set, punto, id);
             if (destino == null) return;
             AvisarSiOcupado(destino, id);
         }
@@ -187,10 +223,52 @@ public class PersonajesSet : MonoBehaviour
             }
         }
 
-        Sprite sprite = ElegirSprite(id, expresion, out bool esPlaceholder);
-        enEscena[id] = PersonajeEnSet.Crear(id, set.transform, destino, sprite, esPlaceholder,
+        // Con expresión: esa; si no existe (ya avisó), entra con su sprite de siempre
+        Sprite sprite = null;
+        bool esPlaceholder = false;
+        string expresionFinal = expresion;
+        if (expresion != null) sprite = SpriteDeExpresion(id, expresion, out esPlaceholder);
+        if (sprite == null)
+        {
+            sprite = SpritePorDefecto(id, out esPlaceholder);
+            expresionFinal = null;
+        }
+
+        enEscena[id] = PersonajeEnSet.Crear(id, set.transform, destino, sprite, esPlaceholder, expresionFinal,
                                              alturaMetros, duracionFade, duracionResaltado, BrilloPara(id));
         AplicarResaltado(); // si el que entra es quien habla, los demás se oscurecen
+    }
+
+    // ----------------------------------------------------
+    // #expr
+    // ----------------------------------------------------
+    // "noah irritacion", "noah_irritacion" o "chr_noah_irritacion"
+    public void ProcesarExpr(string valor)
+    {
+        string[] partes = valor.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        string id = null, expresion = null;
+        if (partes.Length == 1) SepararIdExpresion(partes[0], out id, out expresion);
+        else if (partes.Length >= 2)
+        {
+            id = NormalizarId(partes[0]);
+            expresion = partes[1].ToLowerInvariant();
+            if (partes.Length > 2)
+                Debug.LogWarning($"[Personajes] #expr: {valor} — sobra '{string.Join(" ", partes.Skip(2))}'.");
+        }
+
+        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(expresion))
+        {
+            Debug.LogWarning($"[Personajes] #expr: '{valor}' no dice personaje y expresión. Ejemplo: #expr: noah irritacion");
+            return;
+        }
+
+        SetActual(); // si cambió el set, limpia a los del set anterior
+        if (!enEscena.TryGetValue(id, out PersonajeEnSet personaje) || personaje == null)
+        {
+            Debug.LogWarning($"[Personajes] #expr: '{id}' no está en escena. Mételo primero con #sprite: {id}");
+            return;
+        }
+        CambiarExpresion(personaje, expresion);
     }
 
     // ----------------------------------------------------
@@ -250,55 +328,92 @@ public class PersonajesSet : MonoBehaviour
     }
 
     // ----------------------------------------------------
-    // SPRITES
+    // SPRITES Y EXPRESIONES
     // ----------------------------------------------------
-    // Con expresión: chr_<id>_<expresion>. Sin expresión: chr_<id>_neutral, o el primero del personaje.
-    // Sin arte: silueta de color (avisa una vez por personaje).
-    private Sprite ElegirSprite(string id, string expresion, out bool esPlaceholder)
+    // Sin expresión: chr_<id>_neutral, o el primero del personaje. Sin arte: silueta.
+    private Sprite SpritePorDefecto(string id, out bool esPlaceholder)
     {
         Sprite s = null;
         if (biblioteca != null)
         {
-            if (expresion != null) s = BuscarExpresion(id, expresion);
-            if (s == null) s = BuscarExpresion(id, "neutral");
+            s = BuscarExpresion(id, "neutral");
             if (s == null) s = biblioteca.PrimerSpriteDe(id);
-            if (s != null && expresion != null && !s.name.EndsWith("_" + expresion, StringComparison.OrdinalIgnoreCase))
-                Debug.LogWarning($"[Personajes] No encontré chr_{id}_{expresion}; '{id}' entra con {s.name}.");
         }
-
         if (s != null)
         {
             esPlaceholder = false;
             return s;
         }
-
-        if (avisadosSinArte.Add(id))
-            Debug.LogWarning($"[Personajes] Todavía no hay arte de '{id}' en Assets/Art/Characters " +
-                             $"(se busca chr_{id}_neutral). Se usa una silueta de color.");
+        AvisarSinArte(id);
         esPlaceholder = true;
         return Placeholders.Silueta(id);
     }
 
+    // El sprite de una expresión, o null si no se puede (y avisa por qué).
+    //   - Si el personaje ya tiene arte: tiene que existir chr_<id>_<expresion>.
+    //   - Si todavía no tiene arte: la expresión tiene que estar en la Guía de nombres,
+    //     y se usa la silueta con esa expresión.
+    private Sprite SpriteDeExpresion(string id, string expresion, out bool esPlaceholder)
+    {
+        esPlaceholder = false;
+        if (biblioteca != null)
+        {
+            Sprite s = BuscarExpresion(id, expresion);
+            if (s != null) return s;
+            if (biblioteca.PrimerSpriteDe(id) != null)
+            {
+                Debug.LogWarning($"[Personajes] No existe la expresión '{expresion}' de '{id}': " +
+                                 $"no encontré chr_{id}_{expresion} en Assets/Art/Characters.");
+                return null;
+            }
+        }
+
+        if (!EstaEnGuia(id, expresion))
+        {
+            if (avisadosFueraDeGuia.Add(id + "|" + expresion))
+                Debug.LogWarning($"[Personajes] La expresión '{expresion}' de '{id}' no está en la Guía de nombres " +
+                                 $"({string.Join(", ", expresionesGuia[id])}). Corrige el guion o agrégala a la Guía.");
+            return null;
+        }
+        AvisarSinArte(id);
+        esPlaceholder = true;
+        return Placeholders.Silueta(id, expresion);
+    }
+
+    private void CambiarExpresion(PersonajeEnSet personaje, string expresion)
+    {
+        if (personaje.Expresion == expresion) return; // ya tiene esa cara
+        Sprite s = SpriteDeExpresion(personaje.Id, expresion, out bool esPlaceholder);
+        if (s == null) return; // ya avisó; se queda como estaba
+        personaje.CambiarSprite(s, esPlaceholder, expresion, duracionCambioExpresion);
+    }
+
     private Sprite BuscarExpresion(string id, string expresion)
     {
+        if (biblioteca == null) return null;
         Sprite s = biblioteca.PersonajeSinAviso($"chr_{id}_{expresion}");
         if (s == null) s = biblioteca.PersonajeSinAviso($"{id}_{expresion}"); // formato anterior
         return s;
     }
 
-    // Formato anterior (#sprite: noah_burla) con el personaje ya en escena: cambia su imagen
-    private void CambiarSprite(PersonajeEnSet personaje, string expresion)
+    // Personajes que no están en la tabla (extras) aceptan cualquier expresión
+    private static bool EstaEnGuia(string id, string expresion)
     {
-        if (biblioteca == null) return;
-        Sprite s = BuscarExpresion(personaje.Id, expresion);
-        if (s != null)
-        {
-            personaje.CambiarSprite(s, false);
-            return;
-        }
-        // Sin arte todavía: sigue la silueta. Con arte pero sin esa expresión: avisa.
-        if (!personaje.EsPlaceholder)
-            Debug.LogWarning($"[Personajes] No encontré chr_{personaje.Id}_{expresion}; '{personaje.Id}' se queda como estaba.");
+        return !expresionesGuia.TryGetValue(id, out string[] lista) || Array.IndexOf(lista, expresion) >= 0;
+    }
+
+    // Para #sprite: roses burla — ¿'burla' es una expresión de Roses?
+    private bool EsExpresionConocida(string id, string palabra)
+    {
+        if (BuscarExpresion(id, palabra) != null) return true;
+        return expresionesGuia.TryGetValue(id, out string[] lista) && Array.IndexOf(lista, palabra) >= 0;
+    }
+
+    private void AvisarSinArte(string id)
+    {
+        if (avisadosSinArte.Add(id))
+            Debug.LogWarning($"[Personajes] Todavía no hay arte de '{id}' en Assets/Art/Characters " +
+                             $"(se busca chr_{id}_neutral). Se usa una silueta de color.");
     }
 
     // ----------------------------------------------------

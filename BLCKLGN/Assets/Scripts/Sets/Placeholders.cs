@@ -3,12 +3,16 @@ using UnityEngine;
 
 // =====================================================
 // Placeholders — BLCKLGN
-// Sprint 2, tarjeta "Personajes dentro del set".
+// Sprint 2, tarjetas "Personajes dentro del set" y
+// "Expresiones y cambios de ánimo".
 //
 // Siluetas de color para los personajes que todavía no tienen arte.
 // Se generan en memoria (no son archivos) y miden lo mismo que el
 // arte real: el lienzo es el alto del personaje y los pies tocan
-// el borde de abajo.
+// el borde de abajo. Todas usan el mismo lienzo, como pide la Guía.
+//
+// Cada expresión mueve la cabeza a otro lugar (neutral = centrada),
+// para que el cambio de expresión se note aunque no haya arte.
 // =====================================================
 public static class Placeholders
 {
@@ -32,9 +36,12 @@ public static class Placeholders
 
     public static Color ColorDe(string id) => colores.TryGetValue(id, out Color c) ? c : colorOtros;
 
-    public static Sprite Silueta(string id)
+    public static Sprite Silueta(string id, string expresion = null)
     {
-        if (cache.TryGetValue(id, out Sprite existente) && existente != null) return existente;
+        if (string.IsNullOrEmpty(expresion)) expresion = "neutral";
+        string clave = id + "|" + expresion;
+        if (cache.TryGetValue(clave, out Sprite existente) && existente != null) return existente;
+        Vector2Int cabeza = DesplazamientoCabeza(expresion);
 
         Color relleno = ColorDe(id);
         Color borde = relleno * 0.55f; borde.a = 1f;
@@ -52,9 +59,10 @@ public static class Placeholders
             for (int x = 0; x < Ancho; x++)
             {
                 Color c = nada;
-                if (Dentro(x, y))
+                if (Dentro(x, y, cabeza))
                 {
-                    bool esBorde = !Dentro(x - 2, y) || !Dentro(x + 2, y) || !Dentro(x, y - 2) || !Dentro(x, y + 2);
+                    bool esBorde = !Dentro(x - 2, y, cabeza) || !Dentro(x + 2, y, cabeza) ||
+                                   !Dentro(x, y - 2, cabeza) || !Dentro(x, y + 2, cabeza);
                     c = esBorde ? borde : relleno;
                 }
                 tex.SetPixel(x, y, c);
@@ -64,25 +72,36 @@ public static class Placeholders
 
         // Pivote abajo al centro: los pies
         Sprite s = Sprite.Create(tex, new Rect(0, 0, Ancho, Alto), new Vector2(0.5f, 0f), 100f);
-        s.name = "placeholder chr_" + id;
+        s.name = $"placeholder chr_{id}_{expresion}";
         s.hideFlags = HideFlags.HideAndDontSave;
-        cache[id] = s;
+        cache[clave] = s;
         return s;
     }
 
+    // Cada expresión, siempre la misma posición de cabeza (neutral = centrada)
+    private static Vector2Int DesplazamientoCabeza(string expresion)
+    {
+        if (expresion == "neutral") return Vector2Int.zero;
+        int h = 0;
+        foreach (char c in expresion) h = (h * 31 + c) & 0x7fffffff;
+        int[] xs = { -9, -5, 5, 9 };
+        int[] ys = { -7, -3, 1 };
+        return new Vector2Int(xs[h % xs.Length], ys[(h / xs.Length) % ys.Length]);
+    }
+
     // Silueta: cabeza redonda arriba y cuerpo que se angosta hacia los pies
-    private static bool Dentro(int x, int y)
+    private static bool Dentro(int x, int y, Vector2Int cabeza)
     {
         if (x < 0 || y < 0 || x >= Ancho || y >= Alto) return false;
         float cx = Ancho * 0.5f;
+        float dx = x - cx;
 
-        // Cabeza
-        float cabezaY = Alto - 18f;
-        float dx = x - cx, dy = y - cabezaY;
-        if (dx * dx + dy * dy <= 15f * 15f) return true;
+        // Cabeza (se mueve según la expresión)
+        float hx = x - (cx + cabeza.x), hy = y - (Alto - 18f + cabeza.y);
+        if (hx * hx + hy * hy <= 15f * 15f) return true;
 
-        // Cuello
-        if (y >= 138 && y < 150 && Mathf.Abs(dx) <= 6f) return true;
+        // Cuello (sigue a la cabeza)
+        if (y >= 138 && y < 150 + Mathf.Min(0, cabeza.y) && Mathf.Abs(x - (cx + cabeza.x * 0.5f)) <= 6f) return true;
 
         // Cuerpo (hombros redondeados arriba, más angosto en los pies)
         if (y < 140)
