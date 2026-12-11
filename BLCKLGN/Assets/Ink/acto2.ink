@@ -8,5 +8,6 @@
 // PENDIENTE: se escribe en el paso 4.
 // Por ahora este knot existe para que el proyecto compile.
 === a2_1_interrogantes ===
+#transition: salir_negro, 1.5
 @fin_demo
 -> END

@@ -16,7 +16,7 @@
 // 1.1 — INT. SET DE GRABACIÓN — DÍA
 // -----------------------------------------------------
 === a1_1_entrevista ===
-#bg: lente_camara
+#bg: set_tv_lente
 #amb: foro_zumbido
 #title: 1.1: La entrevista
 #cam: zoom_out_lento
@@ -91,9 +91,10 @@
 // Roses lanza la botella (cámara lenta 0.5x)
 @botella_lanzada #cam: camara_lenta #sprite: bennedict_sonrisa #wait: 1.5
 @reflector_explota #sfx: estallido_electrico #vfx: chispas #vfx: apagon_fondo #cam: shake_leve #wait: 1
-@caos_staff #amb: gritos_staff #sfx: risa_roses #sfx: encendedor #wait: 1.5
+@caos_staff #amb: gritos_staff #sfx: risa_roses #sfx: encendedor #wait: 1.5 
 // Cierre: solo los cuatro en cuadro
-@cierre_escena #cam: encuadre_banda #sprite: roses_riendo #sprite: alex_fumando #sprite: bennedict_espejo #wait: 2.5
+@cierre_escena #cam: encuadre_banda #sprite: roses_riendo #sprite: alex_fumando #sprite: bennedict_espejo #wait: 5.5
+#cut: all  
 -> a1_2_reunion
 
 
@@ -101,8 +102,8 @@
 // 1.2 — INT. SALA DE LA MANSIÓN — DÍA
 // -----------------------------------------------------
 === a1_2_reunion ===
-#transition: disolver
 #hide: todos
+#transition: fade, 3.0
 #bg: mansion_mesa_periodico
 #amb: tv_bajo
 #title: 1.2: La reunión en casa

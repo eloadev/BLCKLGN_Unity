@@ -18,11 +18,20 @@ MonoBehaviour:
   carpetaSFX: Assets/Audio/SFX
   carpetaAmbiente: Assets/Audio/Ambience
   carpetaMusica: Assets/Audio/Music
-  fondos: []
+  fondos:
+  - {fileID: 21300000, guid: 22f4ad11c939ed0489ed0ae6b9d58c02, type: 3}
+  - {fileID: 21300000, guid: 81b277132a39966478b5a4beb431008b, type: 3}
+  - {fileID: 21300000, guid: fc85436d9abfbda4daa2ba2f0749cdd0, type: 3}
   personajes: []
   cgs: []
   sfx:
   - {fileID: 8300000, guid: 264c2e1f2d2efbe4d94bce28275d0bcd, type: 3}
+  - {fileID: 8300000, guid: 95b343e223cbacb4f8af5f1bea31a504, type: 3}
+  - {fileID: 8300000, guid: b1dd0ad643418584482b45d0b6ad9bea, type: 3}
+  - {fileID: 8300000, guid: c542d8b28dc3ec249adfe9ebdbd240c0, type: 3}
   ambiente:
   - {fileID: 8300000, guid: 68cdaa046a40c0d45983d22b3b563166, type: 3}
-  musica: []
+  - {fileID: 8300000, guid: 9d6e626ed9cc9354695adfa7ac39d638, type: 3}
+  musica:
+  - {fileID: 8300000, guid: 86409917983234343a9d832f2ea92609, type: 3}
+  - {fileID: 8300000, guid: fcd7c0daa9b6c5944a3cde02efc14da0, type: 3}
