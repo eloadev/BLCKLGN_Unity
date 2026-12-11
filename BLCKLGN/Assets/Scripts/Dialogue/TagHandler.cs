@@ -50,6 +50,10 @@ public class TagHandler : MonoBehaviour
     [SerializeField] private float tiempoVisibleTitulo = 2f;
     [SerializeField] private float duracionFade = 1.5f;
 
+    [Header("Sets 2.5D")]
+    [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
+    [SerializeField] private GestorSets gestorSets;
+
     [Header("Audio")]
     [SerializeField] private AudioSource fuenteSFX;
     [SerializeField] private AudioSource fuenteAmbiente;
@@ -122,6 +126,7 @@ public class TagHandler : MonoBehaviour
             {
                 case "speaker":    PonerSpeaker(valor); break;
                 case "bg":         CambiarFondo(valor); break;
+                case "set":        CargarSet(valor); break;
                 case "sprite":     MostrarPersonaje(valor); break;
                 case "hide":       OcultarPersonaje(valor); break;
                 case "cg":         MostrarCG(valor); break;
@@ -149,19 +154,27 @@ public class TagHandler : MonoBehaviour
         return espera;
     }
 
-    // "bg: set_tv"  ->  clave = "bg", valor = "set_tv"
-    // Solo corta en el PRIMER ':' para que "title: 1.1: La entrevista" funcione.
+    // Acepta los dos formatos:
+    //   "bg: set_tv"  ->  clave = "bg", valor = "set_tv"
+    //   "set tv"      ->  clave = "set", valor = "tv"   (formato de la Guía de nombres)
+    // Corta en lo PRIMERO que aparezca, ':' o espacio, para que
+    // "title: 1.1: La entrevista" y "title 1.1: La entrevista" funcionen.
     private void Separar(string tag, out string clave, out string valor)
     {
-        int i = tag.IndexOf(':');
+        tag = tag.Trim();
+        int dosPuntos = tag.IndexOf(':');
+        int espacio = tag.IndexOf(' ');
+        int i = dosPuntos < 0 ? espacio : (espacio < 0 ? dosPuntos : Mathf.Min(dosPuntos, espacio));
         if (i < 0)
         {
-            clave = tag.Trim().ToLower();
+            clave = tag.ToLower();
             valor = "";
             return;
         }
         clave = tag.Substring(0, i).Trim().ToLower();
         valor = tag.Substring(i + 1).Trim();
+        // "set : tv" o "set  tv": quitar un ':' que haya quedado al inicio del valor
+        if (valor.StartsWith(":")) valor = valor.Substring(1).Trim();
     }
 
     // ----------------------------------------------------
@@ -199,6 +212,26 @@ public class TagHandler : MonoBehaviour
     {
         Sprite s = biblioteca.Fondo(id);
         if (s != null) fondo.sprite = s;
+        // Un fondo plano vuelve a tapar al set 2.5D
+        fondo.gameObject.SetActive(true);
+    }
+
+    // ----------------------------------------------------
+    // SETS 2.5D (Sprint 2, tarjeta "Sistema de sets 2.5D")
+    // ----------------------------------------------------
+    private void CargarSet(string id)
+    {
+        if (gestorSets == null) gestorSets = FindFirstObjectByType<GestorSets>();
+        if (gestorSets == null)
+        {
+            Debug.LogWarning($"[Tags] #set: {id} — no hay GestorSets en la escena. " +
+                             "Usa BLCKLGN > Sets > Agregar sistemas 2.5D a la escena abierta.");
+            return;
+        }
+
+        // El Fondo del Canvas se dibuja encima de todo: con un set cargado se oculta
+        if (gestorSets.CargarSet(id) && fondo != null)
+            fondo.gameObject.SetActive(false);
     }
 
     private void MostrarCG(string id)

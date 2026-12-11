@@ -42,11 +42,22 @@ public class CamaraPrototipo : MonoBehaviour
     {
         cam = GetComponent<Camera>();
         if (set == null) set = FindFirstObjectByType<SetCapas>();
-        if (set == null) Debug.LogError("[Sets] CamaraPrototipo no encontró un SetCapas en la escena.");
+        if (set == null && FindFirstObjectByType<GestorSets>() == null)
+            Debug.LogError("[Sets] CamaraPrototipo no encontró un SetCapas ni un GestorSets en la escena.");
     }
 
     private void Update()
     {
+        // Sprint 2: si hay un GestorSets, sigue al set que esté cargado
+        GestorSets gestor = GestorSets.Instancia;
+        if (gestor != null && gestor.SetActual != null && gestor.SetActual.Capas != null
+            && gestor.SetActual.Capas != set)
+        {
+            set = gestor.SetActual.Capas;
+            desplazamiento = Vector3.zero;
+            cam.fieldOfView = set.campoDeVision;
+        }
+
         if (set == null) return;
         float dt = Time.deltaTime;
         float fovBase = set.campoDeVision;

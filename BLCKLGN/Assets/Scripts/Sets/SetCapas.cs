@@ -12,6 +12,7 @@ using UnityEngine;
 //
 // CONVENCIONES (las mismas para todos los sets):
 //   - 1 unidad de Unity = 1 metro.
+//   - Resolución de referencia: 1920x1080 (vista Game en "Full HD").
 //   - La cámara descansa en la posición de este objeto, mirando hacia +Z.
 //   - Cada capa se coloca en Z = distancia. No rotes este objeto.
 //   - Los sprites deben tener el pivote al centro (Pivot: Center).
@@ -60,12 +61,18 @@ public class SetCapas : MonoBehaviour
     }
 
     [Header("Cámara")]
+    [Tooltip("Vacío = Main Camera. En los prefabs de set se deja vacío.")]
     public Camera camara;
     [Tooltip("Campo de visión vertical en grados")]
     [Range(15f, 90f)] public float campoDeVision = 35f;
-    [Tooltip("Las capas se calculan para al menos esta proporción de pantalla (16:9 = 1.78)")]
-    public float aspectoMinimo = 16f / 9f;
-    [Tooltip("En modo edición, pone la cámara en el punto de descanso del set")]
+    [Tooltip("Resolución para la que se diseña el juego. Define la proporción de pantalla (1920x1080 = 16:9) y los pixeles que necesita el arte.")]
+    public Vector2Int resolucionReferencia = new Vector2Int(1920, 1080);
+
+    private float AspectoReferencia => resolucionReferencia.y > 0 ? (float)resolucionReferencia.x / resolucionReferencia.y : 16f / 9f;
+    private Camera CamaraEfectiva => camara != null ? camara : Camera.main;
+
+    [Tooltip("En modo edición, pone la cámara en el punto de descanso del set. " +
+             "Apagado en los prefabs de set: en el juego la cámara la mueve el GestorSets (o Cinemachine).")]
     public bool alinearCamaraEnEditor = true;
 
     [Header("Cuánto se puede mover la cámara (en metros)")]
@@ -79,7 +86,7 @@ public class SetCapas : MonoBehaviour
     [Header("Capas (de la más lejana a la más cercana)")]
     public List<Capa> capas = CapasPorDefecto();
 
-    private const string NombreContenedor = "Capas (generado, no editar)";
+    public const string NombreContenedor = "Capas (generado, no editar)";
     private readonly Dictionary<string, Sprite> placeholders = new Dictionary<string, Sprite>();
 
     // ----------------------------------------------------
@@ -121,7 +128,9 @@ public class SetCapas : MonoBehaviour
     }
 #endif
 
-    private void OnDisable()
+    // Los placeholders se borran al destruir el set, no al apagarlo:
+    // así, cuando el GestorSets vuelve a prender un set, no se regenera nada (sin tirones).
+    private void OnDestroy()
     {
         foreach (Sprite s in placeholders.Values)
         {
@@ -134,15 +143,15 @@ public class SetCapas : MonoBehaviour
 
     public void Sincronizar()
     {
-        if (camara == null) camara = Camera.main;
-        if (camara == null) return;
+        // Un prefab guardado en disco (no abierto) no tiene escena: no se le crean hijos
+        if (this == null || !gameObject.scene.IsValid()) return;
 
-        camara.orthographic = false;
-        if (!Application.isPlaying)
+        Camera cam = CamaraEfectiva;
+        if (!Application.isPlaying && alinearCamaraEnEditor && cam != null)
         {
-            camara.fieldOfView = campoDeVision;
-            if (alinearCamaraEnEditor)
-                camara.transform.SetPositionAndRotation(transform.position, Quaternion.identity);
+            cam.orthographic = false;
+            cam.fieldOfView = campoDeVision;
+            cam.transform.SetPositionAndRotation(transform.position, Quaternion.identity);
         }
 
         Transform contenedor = ObtenerContenedor();
@@ -151,6 +160,7 @@ public class SetCapas : MonoBehaviour
         while (contenedor.childCount < capas.Count)
         {
             GameObject go = new GameObject("capa", typeof(SpriteRenderer));
+            go.hideFlags = HideFlags.DontSave;
             go.transform.SetParent(contenedor, false);
         }
         while (contenedor.childCount > capas.Count)
@@ -191,7 +201,8 @@ public class SetCapas : MonoBehaviour
     public Vector2 AreaVisible(float distancia)
     {
         float alto = 2f * distancia * Mathf.Tan(campoDeVision * 0.5f * Mathf.Deg2Rad);
-        float aspecto = Mathf.Max(camara != null ? camara.aspect : aspectoMinimo, aspectoMinimo);
+        Camera cam = CamaraEfectiva;
+        float aspecto = Mathf.Max(cam != null ? cam.aspect : AspectoReferencia, AspectoReferencia);
         return new Vector2(alto * aspecto, alto);
     }
 
@@ -277,6 +288,13 @@ public class SetCapas : MonoBehaviour
             contenedor = new GameObject(NombreContenedor).transform;
             contenedor.SetParent(transform, false);
         }
+        // Las capas generadas no se guardan en la escena ni en el prefab:
+        // se vuelven a crear al prenderse el set.
+        if (contenedor.gameObject.hideFlags != HideFlags.DontSave)
+        {
+            contenedor.gameObject.hideFlags = HideFlags.DontSave;
+            foreach (Transform hijo in contenedor) hijo.gameObject.hideFlags = HideFlags.DontSave;
+        }
         return contenedor;
     }
 
@@ -290,9 +308,8 @@ public class SetCapas : MonoBehaviour
     [ContextMenu("Imprimir medidas para documentar")]
     private void ImprimirMedidas()
     {
-        if (camara == null) camara = Camera.main;
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"[Sets] {name} — FOV {campoDeVision}°, aspecto mín. {aspectoMinimo:0.00}, " +
+        sb.AppendLine($"[Sets] {name} — FOV {campoDeVision}°, resolución {resolucionReferencia.x}x{resolucionReferencia.y}, " +
                       $"paneo ±{rangoPaneoHorizontal} m (h) ±{rangoPaneoVertical} m (v), " +
                       $"acercarse {rangoAcercarse} m, alejarse {rangoAlejarse} m, margen {margenExtra:P0}");
         Transform contenedor = transform.Find(NombreContenedor);
@@ -300,8 +317,11 @@ public class SetCapas : MonoBehaviour
         {
             Capa c = capas[i];
             Vector2 visible = AreaVisible(c.distancia);
+            // Pixeles por metro a esa distancia, con la cámara en reposo
+            float pxPorMetro = resolucionReferencia.y / visible.y;
             string escala = "?";
             string tamano = "?";
+            string arte = "?";
             if (contenedor != null && i < contenedor.childCount)
             {
                 Transform hijo = contenedor.GetChild(i);
@@ -311,17 +331,18 @@ public class SetCapas : MonoBehaviour
                 {
                     Vector2 t = sr.sprite.bounds.size * hijo.localScale.x;
                     tamano = $"{t.x:0.00} x {t.y:0.00} m";
+                    arte = $"{Mathf.CeilToInt(t.x * pxPorMetro)} x {Mathf.CeilToInt(t.y * pxPorMetro)} px";
                 }
             }
             sb.AppendLine($"  {c.nombre} | {c.distancia} m | {c.modo} | escala {escala} | " +
-                          $"mide {tamano} | la cámara ve {visible.x:0.00} x {visible.y:0.00} m a esa distancia");
+                          $"mide {tamano} | la cámara ve {visible.x:0.00} x {visible.y:0.00} m a esa distancia | " +
+                          $"arte recomendado {arte}");
         }
         Debug.Log(sb.ToString());
     }
 
     private void OnDrawGizmosSelected()
     {
-        if (camara == null) return;
         foreach (Capa c in capas)
         {
             Vector3 centro = transform.position + new Vector3(0f, 0f, c.distancia);
