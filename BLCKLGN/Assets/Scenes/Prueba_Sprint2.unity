@@ -382,6 +382,175 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!1 &319402463
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 319402465}
+  - component: {fileID: 319402464}
+  - component: {fileID: 319402466}
+  - component: {fileID: 319402467}
+  - component: {fileID: 319402469}
+  - component: {fileID: 319402468}
+  m_Layer: 0
+  m_Name: Sistemas 2.5D
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &319402464
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 319402463}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f2b7668f093174d44b5b07232c37f8f8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GestorSets
+  prefabsSets:
+  - {fileID: 925518118664867561, guid: cbc2ae0cd0ec9ea47b1c261d91f0e948, type: 3}
+  - {fileID: 8091298499968271317, guid: d7762a5c7593ed6429d6f520050915c2, type: 3}
+  - {fileID: 7230068535413691358, guid: 30b706be39b3dc14c9bb8d568cc39f30, type: 3}
+  - {fileID: 9152557830005078128, guid: e32b3b7b49602fd49bc2c0c7ef0dfcac, type: 3}
+  - {fileID: 2363620540312378612, guid: 2f1e0ce415f27f94380fb2344600a659, type: 3}
+  - {fileID: 3565962564317611849, guid: a86c439c89eddfa459112abb5393c6b7, type: 3}
+  precargar: 1
+  setInicial: 
+  moverCamaraPrincipal: 1
+--- !u!4 &319402465
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 319402463}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &319402466
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 319402463}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b3857144a9dca6a4da0a4bdc41f56741, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PersonajesSet
+  biblioteca: {fileID: 11400000, guid: 4aa34606e8a13d2418ed1b206a17d548, type: 2}
+  gestorSets: {fileID: 319402464}
+  alturaMetros: 1.75
+  duracionFade: 0.25
+  duracionMovimiento: 0.4
+  duracionCambioExpresion: 0.12
+  brilloOscurecido: 0.45
+  duracionResaltado: 0.15
+  ordenPuntosLibres:
+  - centro
+  - izquierda
+  - derecha
+  - fondo
+--- !u!114 &319402467
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 319402463}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0db131444365944092b62f934acf737, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlanosCamara
+  planoInicial: general
+  estiloTransicion: 1
+  gestorSets: {fileID: 319402464}
+--- !u!114 &319402468
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 319402463}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 180ecf9b41d478f468eb3e9083753217, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Cinemachine::Unity.Cinemachine.CinemachineImpulseSource
+  ImpulseDefinition:
+    ImpulseChannel: 1
+    ImpulseShape: 2
+    CustomImpulseShape:
+      serializedVersion: 2
+      m_Curve: []
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    ImpulseDuration: 0.2
+    ImpulseType: 0
+    DissipationRate: 0.25
+    RawSignal: {fileID: 0}
+    AmplitudeGain: 1
+    FrequencyGain: 1
+    RepeatMode: 0
+    Randomize: 1
+    TimeEnvelope:
+      AttackShape:
+        serializedVersion: 2
+        m_Curve: []
+        m_PreInfinity: 2
+        m_PostInfinity: 2
+        m_RotationOrder: 4
+      DecayShape:
+        serializedVersion: 2
+        m_Curve: []
+        m_PreInfinity: 2
+        m_PostInfinity: 2
+        m_RotationOrder: 4
+      AttackTime: 0
+      SustainTime: 0.2
+      DecayTime: 0.7
+      ScaleWithImpact: 1
+      HoldForever: 0
+    ImpactRadius: 100
+    DirectionMode: 0
+    DissipationMode: 2
+    DissipationDistance: 100
+    PropagationSpeed: 343
+  DefaultVelocity: {x: 0, y: -1, z: 0}
+--- !u!114 &319402469
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 319402463}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3eb817c47afcd754ca0071c5ffd494c2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MovimientosCamara
+  metrosPaneoPorDefecto: 0
+  factorMinimo: 0.2
+  metrosPorIntensidad: 0.12
+  canalImpulso: 1
+  gestorSets: {fileID: 319402464}
+  planosCamara: {fileID: 319402467}
 --- !u!1 &822934024
 GameObject:
   m_ObjectHideFlags: 0
@@ -561,6 +730,10 @@ MonoBehaviour:
   tituloActo: {fileID: 25531763}
   tiempoVisibleTitulo: 2
   duracionFade: 1.5
+  gestorSets: {fileID: 319402464}
+  personajesSet: {fileID: 319402466}
+  planosCamara: {fileID: 319402467}
+  movimientosCamara: {fileID: 319402469}
   fuenteSFX: {fileID: 0}
   fuenteAmbiente: {fileID: 0}
   fuenteMusica: {fileID: 0}
@@ -590,6 +763,7 @@ GameObject:
   - component: {fileID: 1104951895}
   - component: {fileID: 1104951894}
   - component: {fileID: 1104951893}
+  - component: {fileID: 1104951896}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -671,6 +845,38 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1104951896
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1104951892}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 72ece51f2901e7445ab60da3685d6b5f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Cinemachine::Unity.Cinemachine.CinemachineBrain
+  ShowDebugText: 0
+  ShowCameraFrustum: 1
+  IgnoreTimeScale: 0
+  WorldUpOverride: {fileID: 0}
+  ChannelMask: -1
+  UpdateMethod: 2
+  BlendUpdateMethod: 1
+  LensModeOverride:
+    Enabled: 0
+    DefaultMode: 2
+  DefaultBlend:
+    Style: 1
+    Time: 2
+    CustomCurve:
+      serializedVersion: 2
+      m_Curve: []
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+  CustomBlends: {fileID: 0}
 --- !u!1 &1150943236
 GameObject:
   m_ObjectHideFlags: 0
@@ -1628,3 +1834,4 @@ SceneRoots:
   - {fileID: 1656387264}
   - {fileID: 302121998}
   - {fileID: 937468162}
+  - {fileID: 319402465}
