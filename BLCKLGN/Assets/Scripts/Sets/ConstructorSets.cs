@@ -9,14 +9,14 @@ using Unity.Cinemachine;
 
 // =====================================================
 // ConstructorSets — BLCKLGN (solo editor)
-// Sprint 2, tarjeta "Sistema de sets 2.5D".
+// Sprint 2, tarjetas "Sistema de sets 2.5D" y "Personajes dentro del set".
 //
 // Menú BLCKLGN > Sets:
 //   - Crear plantilla de set           -> Assets/Sets/Set_Plantilla.prefab
 //   - Crear sets de prueba (TV y mansión) -> Set_TV.prefab y Set_Mansion.prefab
 //   - Agregar sistemas 2.5D a la escena abierta
-//       crea "Sistemas 2.5D" con el GestorSets, le pone todos los
-//       prefabs de Assets/Sets y lo conecta con el TagHandler.
+//       crea "Sistemas 2.5D" con el GestorSets y el PersonajesSet,
+//       le pone todos los prefabs de Assets/Sets y lo conecta con el TagHandler.
 //
 // Si un prefab ya existe, pregunta antes de reemplazarlo.
 // =====================================================
@@ -94,18 +94,38 @@ public static class ConstructorSets
         gestor.AsignarPrefabs(lista);
         EditorUtility.SetDirty(gestor);
 
+        // Personajes dentro del set (mismo objeto que el GestorSets)
+        PersonajesSet personajes = gestor.GetComponent<PersonajesSet>();
+        if (personajes == null) personajes = Undo.AddComponent<PersonajesSet>(gestor.gameObject);
+
         // Conectar con el TagHandler (si hay)
         TagHandler tagHandler = Object.FindFirstObjectByType<TagHandler>(FindObjectsInactive.Include);
+        BibliotecaAssets biblioteca = null;
         if (tagHandler != null)
         {
             var so = new SerializedObject(tagHandler);
             SerializedProperty campo = so.FindProperty("gestorSets");
-            if (campo != null)
-            {
-                campo.objectReferenceValue = gestor;
-                so.ApplyModifiedProperties();
-            }
+            if (campo != null) campo.objectReferenceValue = gestor;
+            campo = so.FindProperty("personajesSet");
+            if (campo != null) campo.objectReferenceValue = personajes;
+            campo = so.FindProperty("biblioteca");
+            if (campo != null) biblioteca = campo.objectReferenceValue as BibliotecaAssets;
+            so.ApplyModifiedProperties();
         }
+
+        // La misma BibliotecaAssets del TagHandler; si no tiene, la primera del proyecto
+        if (biblioteca == null)
+        {
+            string[] guids = AssetDatabase.FindAssets("t:BibliotecaAssets");
+            if (guids.Length > 0)
+                biblioteca = AssetDatabase.LoadAssetAtPath<BibliotecaAssets>(AssetDatabase.GUIDToAssetPath(guids[0]));
+        }
+        Undo.RecordObject(personajes, "Configurar PersonajesSet");
+        personajes.AsignarReferencias(biblioteca, gestor);
+        EditorUtility.SetDirty(personajes);
+        if (biblioteca == null)
+            Debug.LogWarning("[Sets] No encontré una BibliotecaAssets: los personajes saldrán como silueta. " +
+                             "Asígnala en el PersonajesSet de 'Sistemas 2.5D'.");
 
         if (Camera.main == null)
             Debug.LogWarning("[Sets] La escena no tiene Main Camera (una cámara con la etiqueta MainCamera).");
@@ -116,6 +136,7 @@ public static class ConstructorSets
         var nombres = new List<string>();
         foreach (SetEscena s in lista) nombres.Add(s.Id);
         Debug.Log($"[Sets] Sistemas 2.5D listos con {lista.Count} set(s): {string.Join(", ", nombres)}." +
+                  " Con PersonajesSet." +
                   (tagHandler != null ? " Conectado al TagHandler." : " No encontré TagHandler en la escena."));
         if (lista.Count == 0)
             Debug.LogWarning("[Sets] No hay prefabs de set en Assets/Sets. Usa 'Crear sets de prueba' primero.");

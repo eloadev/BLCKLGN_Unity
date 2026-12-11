@@ -17,6 +17,8 @@ using TMPro;
 // REGLA DE ASSETS: el nombre del archivo = el valor del tag.
 //   #bg: set_tv            -> Assets/Art/Backgrounds/.../set_tv
 //   #sprite: roses_botella -> Assets/Art/Characters/.../roses_botella
+//                             (con un set 2.5D cargado, #sprite y #hide los
+//                              maneja el PersonajesSet: ver ese script)
 //   #cg: anomalia_cristal  -> Assets/Art/CG/.../anomalia_cristal
 //   #sfx: aplausos_publico -> Assets/Audio/SFX/.../aplausos_publico
 //   #amb: foro_zumbido     -> Assets/Audio/Ambience/.../foro_zumbido
@@ -53,6 +55,8 @@ public class TagHandler : MonoBehaviour
     [Header("Sets 2.5D")]
     [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
     [SerializeField] private GestorSets gestorSets;
+    [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
+    [SerializeField] private PersonajesSet personajesSet;
 
     [Header("Audio")]
     [SerializeField] private AudioSource fuenteSFX;
@@ -74,6 +78,7 @@ public class TagHandler : MonoBehaviour
         { "oliver_vo", "Oliver" },
         { "alex", "Alex" },
         { "bennedict", "Bennedict" },
+        { "benny", "Bennedict" },
         { "noah", "Noah" },
         { "roses", "Roses" },
         { "presentador", "Presentador" },
@@ -83,10 +88,13 @@ public class TagHandler : MonoBehaviour
         { "asistente", "Asistente" },
         { "estudiante_1", "Estudiante 1" },
         { "estudiante_2", "Estudiante 2" },
+        { "estudiante1", "Estudiante 1" },   // ids de la Guía de nombres
+        { "estudiante2", "Estudiante 2" },
     };
 
     private readonly Dictionary<string, Image> personajesEnPantalla = new Dictionary<string, Image>();
     private readonly Dictionary<TMP_Text, Coroutine> fadesActivos = new Dictionary<TMP_Text, Coroutine>();
+    private bool avisadoSinPersonajes;
 
     private void Awake()
     {
@@ -110,6 +118,12 @@ public class TagHandler : MonoBehaviour
         float espera = 0f;
         Dictionary<string, string> datosQTE = null;
 
+        // Quién habla en esta línea, antes que todo: así un personaje que entra
+        // en la misma línea ya entra con el brillo que le toca
+        string hablante = BuscarHablante(tags);
+        if (personajesSet == null) personajesSet = FindFirstObjectByType<PersonajesSet>();
+        if (personajesSet != null) personajesSet.Resaltar(hablante);
+
         foreach (string tag in tags)
         {
             Separar(tag, out string clave, out string valor);
@@ -127,8 +141,14 @@ public class TagHandler : MonoBehaviour
                 case "speaker":    PonerSpeaker(valor); break;
                 case "bg":         CambiarFondo(valor); break;
                 case "set":        CargarSet(valor); break;
-                case "sprite":     MostrarPersonaje(valor); break;
-                case "hide":       OcultarPersonaje(valor); break;
+                case "sprite":
+                    if (EnModoSet()) personajesSet.ProcesarSprite(valor);
+                    else MostrarPersonaje(valor);
+                    break;
+                case "hide":
+                    if (EnModoSet()) personajesSet.ProcesarHide(valor);
+                    else OcultarPersonaje(valor);
+                    break;
                 case "cg":         MostrarCG(valor); break;
                 case "title":      MostrarTitulo(tituloEscena, valor); break;
                 case "act":        MostrarTitulo(tituloActo, valor); break;
@@ -144,6 +164,9 @@ public class TagHandler : MonoBehaviour
                     break;
             }
         }
+
+        // Ya entraron y salieron los de esta línea: resaltar a quien habla
+        if (personajesSet != null) personajesSet.Resaltar(hablante);
 
         if (datosQTE != null)
         {
@@ -175,6 +198,17 @@ public class TagHandler : MonoBehaviour
         valor = tag.Substring(i + 1).Trim();
         // "set : tv" o "set  tv": quitar un ':' que haya quedado al inicio del valor
         if (valor.StartsWith(":")) valor = valor.Substring(1).Trim();
+    }
+
+    // El valor del #speaker de la línea, o null si es narración
+    private string BuscarHablante(List<string> tags)
+    {
+        foreach (string tag in tags)
+        {
+            Separar(tag, out string clave, out string valor);
+            if (clave == "speaker") return valor;
+        }
+        return null;
     }
 
     // ----------------------------------------------------
@@ -232,6 +266,25 @@ public class TagHandler : MonoBehaviour
         // El Fondo del Canvas se dibuja encima de todo: con un set cargado se oculta
         if (gestorSets.CargarSet(id) && fondo != null)
             fondo.gameObject.SetActive(false);
+    }
+
+    // Hay un set 2.5D a la vista (cargado y sin un #bg encima):
+    // los personajes van dentro del set y no en el Canvas
+    private bool EnModoSet()
+    {
+        if (gestorSets == null) gestorSets = FindFirstObjectByType<GestorSets>();
+        if (gestorSets == null || gestorSets.SetActual == null) return false;
+        if (fondo != null && fondo.gameObject.activeSelf) return false;
+        if (personajesSet == null) personajesSet = FindFirstObjectByType<PersonajesSet>();
+        if (personajesSet == null)
+        {
+            if (avisadoSinPersonajes) return false;
+            avisadoSinPersonajes = true;
+            Debug.LogWarning("[Tags] Hay un set cargado pero no hay PersonajesSet en la escena: " +
+                             "los personajes van al Canvas. Usa BLCKLGN > Sets > Agregar sistemas 2.5D a la escena abierta.");
+            return false;
+        }
+        return true;
     }
 
     private void MostrarCG(string id)
