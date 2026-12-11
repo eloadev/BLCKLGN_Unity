@@ -17,6 +17,11 @@ using TMPro;
 // REGLA DE ASSETS: el nombre del archivo = el valor del tag.
 //   #bg: set_tv            -> Assets/Art/Backgrounds/.../set_tv
 //   #sprite: roses_botella -> Assets/Art/Characters/.../roses_botella
+//                             (con un set 2.5D cargado, #sprite, #hide y #expr
+//                              los maneja el PersonajesSet: ver ese script)
+//   #expr: noah irritacion -> cambia la expresión (sin set: noah_irritacion en el Canvas)
+//   #cam: close_alex       -> cambia de plano de cámara (ver PlanosCamara)
+//   #pan / #zoom / #shake  -> movimientos de cámara (ver MovimientosCamara)
 //   #cg: anomalia_cristal  -> Assets/Art/CG/.../anomalia_cristal
 //   #sfx: aplausos_publico -> Assets/Audio/SFX/.../aplausos_publico
 //   #amb: foro_zumbido     -> Assets/Audio/Ambience/.../foro_zumbido
@@ -43,14 +48,27 @@ public class TagHandler : MonoBehaviour
     [SerializeField] private Image imagenCG;
     [Tooltip("Objeto con Horizontal Layout Group donde aparecen los personajes")]
     [SerializeField] private Transform contenedorPersonajes;
-    [Header("Transiciones")]
-    [SerializeField] private TransitionManager transiciones;
 
     [Header("Títulos")]
     [SerializeField] private TMP_Text tituloEscena;
     [SerializeField] private TMP_Text tituloActo;
     [SerializeField] private float tiempoVisibleTitulo = 2f;
     [SerializeField] private float duracionFade = 1.5f;
+
+    [Header("Sets 2.5D")]
+    [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
+    [SerializeField] private GestorSets gestorSets;
+    [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
+    [SerializeField] private PersonajesSet personajesSet;
+    [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
+    [SerializeField] private PlanosCamara planosCamara;
+    [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
+    [SerializeField] private MovimientosCamara movimientosCamara;
+
+    [Header("Audio")]
+    [SerializeField] private AudioSource fuenteSFX;
+    [SerializeField] private AudioSource fuenteAmbiente;
+    [SerializeField] private AudioSource fuenteMusica;
 
     // Tags que todavía no se implementan aquí. Otros scripts se pueden
     // "suscribir" a estos eventos (cámara, efectos, transiciones, QTE).
@@ -67,6 +85,7 @@ public class TagHandler : MonoBehaviour
         { "oliver_vo", "Oliver" },
         { "alex", "Alex" },
         { "bennedict", "Bennedict" },
+        { "benny", "Bennedict" },
         { "noah", "Noah" },
         { "roses", "Roses" },
         { "presentador", "Presentador" },
@@ -76,10 +95,13 @@ public class TagHandler : MonoBehaviour
         { "asistente", "Asistente" },
         { "estudiante_1", "Estudiante 1" },
         { "estudiante_2", "Estudiante 2" },
+        { "estudiante1", "Estudiante 1" },   // ids de la Guía de nombres
+        { "estudiante2", "Estudiante 2" },
     };
 
     private readonly Dictionary<string, Image> personajesEnPantalla = new Dictionary<string, Image>();
     private readonly Dictionary<TMP_Text, Coroutine> fadesActivos = new Dictionary<TMP_Text, Coroutine>();
+    private bool avisadoSinPersonajes;
 
     private void Awake()
     {
@@ -103,6 +125,12 @@ public class TagHandler : MonoBehaviour
         float espera = 0f;
         Dictionary<string, string> datosQTE = null;
 
+        // Quién habla en esta línea, antes que todo: así un personaje que entra
+        // en la misma línea ya entra con el brillo que le toca
+        string hablante = BuscarHablante(tags);
+        if (personajesSet == null) personajesSet = FindFirstObjectByType<PersonajesSet>();
+        if (personajesSet != null) personajesSet.Resaltar(hablante);
+
         foreach (string tag in tags)
         {
             Separar(tag, out string clave, out string valor);
@@ -119,17 +147,35 @@ public class TagHandler : MonoBehaviour
             {
                 case "speaker":    PonerSpeaker(valor); break;
                 case "bg":         CambiarFondo(valor); break;
-                case "sprite":     MostrarPersonaje(valor); break;
-                case "hide":       OcultarPersonaje(valor); break;
+                case "set":        CargarSet(valor); break;
+                case "sprite":
+                    if (EnModoSet()) personajesSet.ProcesarSprite(valor);
+                    else MostrarPersonaje(valor);
+                    break;
+                case "hide":
+                    if (EnModoSet()) personajesSet.ProcesarHide(valor);
+                    else OcultarPersonaje(valor);
+                    break;
+                case "expr":
+                    if (EnModoSet()) personajesSet.ProcesarExpr(valor);
+                    else MostrarPersonaje(ExprComoNombre(valor));
+                    break;
                 case "cg":         MostrarCG(valor); break;
                 case "title":      MostrarTitulo(tituloEscena, valor); break;
                 case "act":        MostrarTitulo(tituloActo, valor); break;
                 case "sfx":        TocarSFX(valor); break;
-                case "amb":        CambiarAmbiente(valor); break;
-                case "bgm":        CambiarMusica(valor); break;
-                case "cut":        DetenerSonido(valor); break;
+                case "amb":        CambiarLoop(fuenteAmbiente, valor, biblioteca.Ambiente); break;
+                case "bgm":        CambiarLoop(fuenteMusica, valor, biblioteca.Musica); break;
                 case "wait":       espera = LeerNumero(valor, tag); break;
-                case "cam":        Reenviar(OnCamara, "cam", valor); break;
+                case "cam":
+                    // Con planos de cámara (Sprint 2), #cam cambia de plano; si no, se publica como antes
+                    if (planosCamara == null) planosCamara = FindFirstObjectByType<PlanosCamara>();
+                    if (planosCamara != null) planosCamara.CambiarPlano(valor);
+                    else Reenviar(OnCamara, "cam", valor);
+                    break;
+                case "pan":        MoverCamara(clave, valor); break;
+                case "zoom":       MoverCamara(clave, valor); break;
+                case "shake":      MoverCamara(clave, valor); break;
                 case "vfx":        Reenviar(OnVFX, "vfx", valor); break;
                 case "transition": Reenviar(OnTransicion, "transition", valor); break;
                 default:
@@ -138,29 +184,50 @@ public class TagHandler : MonoBehaviour
             }
         }
 
+        // Ya entraron y salieron los de esta línea: resaltar a quien habla
+        if (personajesSet != null) personajesSet.Resaltar(hablante);
+
         if (datosQTE != null)
         {
             if (OnQTE != null) OnQTE.Invoke(datosQTE);
             else Debug.Log("[Tags] QTE detectado (se implementa en el paso 6): " + string.Join(", ", datosQTE));
         }
 
-        if (transiciones != null) transiciones.LimpiarPendiente();
         return espera;
     }
 
-    // "bg: set_tv"  ->  clave = "bg", valor = "set_tv"
-    // Solo corta en el PRIMER ':' para que "title: 1.1: La entrevista" funcione.
+    // Acepta los dos formatos:
+    //   "bg: set_tv"  ->  clave = "bg", valor = "set_tv"
+    //   "set tv"      ->  clave = "set", valor = "tv"   (formato de la Guía de nombres)
+    // Corta en lo PRIMERO que aparezca, ':' o espacio, para que
+    // "title: 1.1: La entrevista" y "title 1.1: La entrevista" funcionen.
     private void Separar(string tag, out string clave, out string valor)
     {
-        int i = tag.IndexOf(':');
+        tag = tag.Trim();
+        int dosPuntos = tag.IndexOf(':');
+        int espacio = tag.IndexOf(' ');
+        int i = dosPuntos < 0 ? espacio : (espacio < 0 ? dosPuntos : Mathf.Min(dosPuntos, espacio));
         if (i < 0)
         {
-            clave = tag.Trim().ToLower();
+            clave = tag.ToLower();
             valor = "";
             return;
         }
         clave = tag.Substring(0, i).Trim().ToLower();
         valor = tag.Substring(i + 1).Trim();
+        // "set : tv" o "set  tv": quitar un ':' que haya quedado al inicio del valor
+        if (valor.StartsWith(":")) valor = valor.Substring(1).Trim();
+    }
+
+    // El valor del #speaker de la línea, o null si es narración
+    private string BuscarHablante(List<string> tags)
+    {
+        foreach (string tag in tags)
+        {
+            Separar(tag, out string clave, out string valor);
+            if (clave == "speaker") return valor;
+        }
+        return null;
     }
 
     // ----------------------------------------------------
@@ -197,9 +264,61 @@ public class TagHandler : MonoBehaviour
     private void CambiarFondo(string id)
     {
         Sprite s = biblioteca.Fondo(id);
-        if (s == null) return;
-        if (transiciones != null) transiciones.PonerFondo(s);
-        else fondo.sprite = s;
+        if (s != null) fondo.sprite = s;
+        // Un fondo plano vuelve a tapar al set 2.5D
+        fondo.gameObject.SetActive(true);
+    }
+
+    // ----------------------------------------------------
+    // SETS 2.5D (Sprint 2, tarjeta "Sistema de sets 2.5D")
+    // ----------------------------------------------------
+    private void CargarSet(string id)
+    {
+        if (gestorSets == null) gestorSets = FindFirstObjectByType<GestorSets>();
+        if (gestorSets == null)
+        {
+            Debug.LogWarning($"[Tags] #set: {id} — no hay GestorSets en la escena. " +
+                             "Usa BLCKLGN > Sets > Agregar sistemas 2.5D a la escena abierta.");
+            return;
+        }
+
+        // El Fondo del Canvas se dibuja encima de todo: con un set cargado se oculta
+        if (gestorSets.CargarSet(id) && fondo != null)
+            fondo.gameObject.SetActive(false);
+    }
+
+    // #pan, #zoom y #shake (Sprint 2, movimientos de cámara)
+    private void MoverCamara(string clave, string valor)
+    {
+        if (movimientosCamara == null) movimientosCamara = FindFirstObjectByType<MovimientosCamara>();
+        if (movimientosCamara == null)
+        {
+            Debug.LogWarning($"[Tags] #{clave}: {valor} — no hay MovimientosCamara en la escena. " +
+                             "Usa BLCKLGN > Sets > Agregar sistemas 2.5D a la escena abierta.");
+            return;
+        }
+        if (clave == "pan") movimientosCamara.Panear(valor);
+        else if (clave == "zoom") movimientosCamara.Zoom(valor);
+        else movimientosCamara.Temblar(valor);
+    }
+
+    // Hay un set 2.5D a la vista (cargado y sin un #bg encima):
+    // los personajes van dentro del set y no en el Canvas
+    private bool EnModoSet()
+    {
+        if (gestorSets == null) gestorSets = FindFirstObjectByType<GestorSets>();
+        if (gestorSets == null || gestorSets.SetActual == null) return false;
+        if (fondo != null && fondo.gameObject.activeSelf) return false;
+        if (personajesSet == null) personajesSet = FindFirstObjectByType<PersonajesSet>();
+        if (personajesSet == null)
+        {
+            if (avisadoSinPersonajes) return false;
+            avisadoSinPersonajes = true;
+            Debug.LogWarning("[Tags] Hay un set cargado pero no hay PersonajesSet en la escena: " +
+                             "los personajes van al Canvas. Usa BLCKLGN > Sets > Agregar sistemas 2.5D a la escena abierta.");
+            return false;
+        }
+        return true;
     }
 
     private void MostrarCG(string id)
@@ -233,6 +352,14 @@ public class TagHandler : MonoBehaviour
             personajesEnPantalla[personaje] = img;
         }
         img.sprite = s;
+    }
+
+    // Sin set: "#expr: noah irritacion" muestra noah_irritacion en el Canvas, como #sprite
+    private static string ExprComoNombre(string valor)
+    {
+        string[] partes = valor.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        string nombre = string.Join("_", partes).ToLowerInvariant();
+        return nombre.StartsWith("chr_") ? nombre.Substring(4) : nombre;
     }
 
     // "#hide: alex" quita a Alex.  "#hide: todos" limpia la pantalla.
@@ -283,90 +410,25 @@ public class TagHandler : MonoBehaviour
     // ----------------------------------------------------
     // AUDIO
     // ----------------------------------------------------
-
-    // Si falta el AudioManager en la escena, avisa en vez de tronar
-    private bool HayAudio()
-    {
-        if (AudioManager.Instance != null) return true;
-        Debug.LogWarning("[Tags] No hay AudioManager en la escena: no se reproduce el sonido.");
-        return false;
-    }
-
-    // "tema_final, 3" -> id = "tema_final", fade = 3, devuelve true
-    // "tema_final"    -> id = "tema_final", fade = 0, devuelve false
-    private bool LeerIdYFade(string valor, out string id, out float fade)
-    {
-        int i = valor.IndexOf(',');
-        if (i < 0)
-        {
-            id = valor.Trim();
-            fade = 0f;
-            return false;
-        }
-        id = valor.Substring(0, i).Trim();
-        fade = LeerNumero(valor.Substring(i + 1).Trim(), valor);
-        return true;
-    }
-
     private void TocarSFX(string id)
     {
-        if (!HayAudio()) return;
-        if (id == "stop")
-        {
-            AudioManager.Instance.DetenerSFX();
-            return;
-        }
         AudioClip clip = biblioteca.SFX(id);
-        if (clip != null) AudioManager.Instance.ReproducirSFX(clip);
+        if (clip != null) fuenteSFX.PlayOneShot(clip);
     }
 
-    // Música y ambiente se repiten en loop y cambian con fade.
-    // "#bgm: stop" y "#amb: stop" los detienen.
-    private void CambiarMusica(string valor)
+    // Ambiente y música se repiten en loop. "#amb: stop" los detiene.
+    private void CambiarLoop(AudioSource fuente, string id, Func<string, AudioClip> buscar)
     {
-        if (!HayAudio()) return;
-
-        bool hayFade = LeerIdYFade(valor, out string id, out float fade);
-
         if (id == "stop")
         {
-            if (hayFade) AudioManager.Instance.DetenerMusica(fade);
-            else AudioManager.Instance.DetenerMusica();
+            fuente.Stop();
             return;
         }
-
-        AudioClip clip = biblioteca.Musica(id);
+        AudioClip clip = buscar(id);
         if (clip == null) return;
-
-        if (hayFade) AudioManager.Instance.ReproducirMusica(clip, fade);
-        else AudioManager.Instance.ReproducirMusica(clip);
-    }
-
-    private void CambiarAmbiente(string valor)
-    {
-        if (!HayAudio()) return;
-
-        bool hayFade = LeerIdYFade(valor, out string id, out float fade);
-
-        if (id == "stop")
-        {
-            if (hayFade) AudioManager.Instance.DetenerAmbiente(fade);
-            else AudioManager.Instance.DetenerAmbiente();
-            return;
-        }
-
-        AudioClip clip = biblioteca.Ambiente(id);
-        if (clip == null) return;
-
-        if (hayFade) AudioManager.Instance.ReproducirAmbiente(clip, fade);
-        else AudioManager.Instance.ReproducirAmbiente(clip);
-    }
-
-    private void DetenerSonido(string id)
-    {
-        if (!HayAudio()) return;
-        if (id == "all") AudioManager.Instance.DetenerTodo();
-        else Debug.LogWarning($"[Tags] '#cut: {id}' no es válido. Por ahora solo existe '#cut: all'.");
+        fuente.clip = clip;
+        fuente.loop = true;
+        fuente.Play();
     }
 
     // ----------------------------------------------------

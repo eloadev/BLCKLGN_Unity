@@ -10,6 +10,7 @@ using Object = UnityEngine.Object;
 //
 //   #bg: set_tv            -> busca un archivo llamado set_tv  en Assets/Art/Backgrounds
 //   #sprite: roses_botella -> busca roses_botella en Assets/Art/Characters
+//                             (dentro de un set 2.5D: chr_roses_botella o roses_botella)
 //   #cg: anomalia_cristal  -> busca en Assets/Art/CG
 //   #sfx / #amb / #bgm     -> Assets/Audio/SFX, /Ambience, /Music
 //
@@ -54,6 +55,27 @@ public class BibliotecaAssets : ScriptableObject
     public AudioClip SFX(string id)      => Buscar(ref iSFX, sfx, id, carpetaSFX);
     public AudioClip Ambiente(string id) => Buscar(ref iAmbiente, ambiente, id, carpetaAmbiente);
     public AudioClip Musica(string id)   => Buscar(ref iMusica, musica, id, carpetaMusica);
+
+    // Para los personajes dentro del set (PersonajesSet): buscan varios nombres
+    // posibles (chr_alex_neutral, alex_neutral...), así que no avisan si no está.
+    public Sprite PersonajeSinAviso(string nombre)
+    {
+        if (iPersonajes == null) iPersonajes = Indexar(personajes, carpetaPersonajes);
+        return iPersonajes.TryGetValue(nombre, out Sprite s) ? s : null;
+    }
+
+    // El primer sprite de un personaje: chr_alex_* o alex_*
+    public Sprite PrimerSpriteDe(string id)
+    {
+        foreach (Sprite s in personajes)
+        {
+            if (s == null) continue;
+            if (s.name.StartsWith("chr_" + id + "_", StringComparison.OrdinalIgnoreCase) ||
+                s.name.StartsWith(id + "_", StringComparison.OrdinalIgnoreCase))
+                return s;
+        }
+        return null;
+    }
 
     private T Buscar<T>(ref Dictionary<string, T> indice, List<T> lista, string id, string carpeta) where T : Object
     {
