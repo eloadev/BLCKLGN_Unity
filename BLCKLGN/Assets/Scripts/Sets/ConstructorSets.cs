@@ -9,14 +9,19 @@ using Unity.Cinemachine;
 
 // =====================================================
 // ConstructorSets — BLCKLGN (solo editor)
-// Sprint 2, tarjetas "Sistema de sets 2.5D" y "Personajes dentro del set".
+// Sprint 2, tarjetas "Sistema de sets 2.5D", "Personajes dentro del set"
+// y "Planos de cámara con Cinemachine".
 //
 // Menú BLCKLGN > Sets:
 //   - Crear plantilla de set           -> Assets/Sets/Set_Plantilla.prefab
 //   - Crear sets de prueba (TV y mansión) -> Set_TV.prefab y Set_Mansion.prefab
+//   - Agregar planos de cámara a los sets
+//       agrega a cada prefab de Assets/Sets las cámaras que le falten
+//       (no toca las que ya tiene ni nada más del prefab)
 //   - Agregar sistemas 2.5D a la escena abierta
-//       crea "Sistemas 2.5D" con el GestorSets y el PersonajesSet,
-//       le pone todos los prefabs de Assets/Sets y lo conecta con el TagHandler.
+//       crea "Sistemas 2.5D" con el GestorSets, el PersonajesSet y el
+//       PlanosCamara, le pone todos los prefabs de Assets/Sets, pone el
+//       Cinemachine Brain en la Main Camera y lo conecta con el TagHandler.
 //
 // Si un prefab ya existe, pregunta antes de reemplazarlo.
 // =====================================================
@@ -68,6 +73,43 @@ public static class ConstructorSets
         Guardar(Construir("Set_Mansion", "mansion", "Mansion", capasMansion, PuntosBase()));
     }
 
+    [MenuItem(Menu + "Agregar planos de cámara a los sets", priority = 10)]
+    public static void AgregarPlanosATodos()
+    {
+        if (!AssetDatabase.IsValidFolder(CarpetaSets))
+        {
+            Debug.LogWarning("[Sets] No existe Assets/Sets. Usa 'Crear sets de prueba' primero.");
+            return;
+        }
+        int sets = 0, total = 0;
+        foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { CarpetaSets }))
+        {
+            string ruta = AssetDatabase.GUIDToAssetPath(guid);
+            GameObject raiz = PrefabUtility.LoadPrefabContents(ruta);
+            try
+            {
+                SetEscena set = raiz.GetComponent<SetEscena>();
+                if (set == null) continue;
+                var nuevos = AgregarPlanos(raiz.transform, set.Id, NombreCorto(raiz.name));
+                if (nuevos.Count == 0) continue;
+
+                Transform generado = raiz.transform.Find(SetCapas.NombreContenedor);
+                if (generado != null) Object.DestroyImmediate(generado.gameObject);
+                PrefabUtility.SaveAsPrefabAsset(raiz, ruta);
+                Debug.Log($"[Sets] {raiz.name}: se agregaron {string.Join(", ", nuevos)}.");
+                sets++;
+                total += nuevos.Count;
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(raiz);
+            }
+        }
+        Debug.Log(total > 0
+            ? $"[Sets] Planos de cámara listos: {total} cámara(s) nueva(s) en {sets} set(s)."
+            : "[Sets] Todos los sets ya tenían sus planos de cámara.");
+    }
+
     [MenuItem(Menu + "Agregar sistemas 2.5D a la escena abierta", priority = 20)]
     public static void AgregarSistemas()
     {
@@ -98,6 +140,20 @@ public static class ConstructorSets
         PersonajesSet personajes = gestor.GetComponent<PersonajesSet>();
         if (personajes == null) personajes = Undo.AddComponent<PersonajesSet>(gestor.gameObject);
 
+        // Planos de cámara (mismo objeto) y Cinemachine Brain en la Main Camera
+        PlanosCamara planos = gestor.GetComponent<PlanosCamara>();
+        if (planos == null) planos = Undo.AddComponent<PlanosCamara>(gestor.gameObject);
+        var soPlanos = new SerializedObject(planos);
+        soPlanos.FindProperty("gestorSets").objectReferenceValue = gestor;
+        soPlanos.ApplyModifiedProperties();
+        bool conBrain = false;
+        if (Camera.main != null)
+        {
+            if (Camera.main.GetComponent<CinemachineBrain>() == null)
+                Undo.AddComponent<CinemachineBrain>(Camera.main.gameObject);
+            conBrain = true;
+        }
+
         // Conectar con el TagHandler (si hay)
         TagHandler tagHandler = Object.FindFirstObjectByType<TagHandler>(FindObjectsInactive.Include);
         BibliotecaAssets biblioteca = null;
@@ -108,6 +164,8 @@ public static class ConstructorSets
             if (campo != null) campo.objectReferenceValue = gestor;
             campo = so.FindProperty("personajesSet");
             if (campo != null) campo.objectReferenceValue = personajes;
+            campo = so.FindProperty("planosCamara");
+            if (campo != null) campo.objectReferenceValue = planos;
             campo = so.FindProperty("biblioteca");
             if (campo != null) biblioteca = campo.objectReferenceValue as BibliotecaAssets;
             so.ApplyModifiedProperties();
@@ -136,7 +194,7 @@ public static class ConstructorSets
         var nombres = new List<string>();
         foreach (SetEscena s in lista) nombres.Add(s.Id);
         Debug.Log($"[Sets] Sistemas 2.5D listos con {lista.Count} set(s): {string.Join(", ", nombres)}." +
-                  " Con PersonajesSet." +
+                  " Con PersonajesSet y PlanosCamara" + (conBrain ? " (Cinemachine Brain en la Main Camera)." : ".") +
                   (tagHandler != null ? " Conectado al TagHandler." : " No encontré TagHandler en la escena."));
         if (lista.Count == 0)
             Debug.LogWarning("[Sets] No hay prefabs de set en Assets/Sets. Usa 'Crear sets de prueba' primero.");
@@ -154,6 +212,80 @@ public static class ConstructorSets
             ("derecha",   new Vector3( 1.3f, Piso, 3.5f)),
             ("fondo",     new Vector3( 0f,   Piso, 5.5f)),
         };
+    }
+
+    // ----------------------------------------------------
+    // PLANOS DE CÁMARA
+    // ----------------------------------------------------
+    // Todas miran de frente (+Z), igual que las capas, y se quedan dentro de la zona
+    // segura del SetCapas (paneo ±1.5 m h, ±0.5 m v, acercarse/alejarse 1 m), así
+    // nunca se ve el borde de una capa. Para cerrar un plano se baja el campo de visión.
+    private struct Plano
+    {
+        public string nombre; public Vector3 posicion; public float campoDeVision;
+        public Plano(string n, Vector3 p, float f) { nombre = n; posicion = p; campoDeVision = f; }
+    }
+
+    private static List<Plano> PlanosPara(string idSet)
+    {
+        var planos = new List<Plano>
+        {
+            new Plano("General", Vector3.zero, 35f),                   // el set completo (punto de descanso)
+            new Plano("Medio", new Vector3(0f, 0.1f, 0.3f), 30f),      // los personajes del frente
+        };
+        if (idSet == "tv")
+        {
+            // Closes pensados para donde se para cada quien en la 1.1
+            planos.Add(new Plano("CloseAlex", new Vector3(0f, 0.5f, 1f), 16f));          // centro
+            planos.Add(new Plano("CloseBenny", new Vector3(-1.3f, 0.5f, 1f), 16f));      // izquierda
+            planos.Add(new Plano("ClosePresentador", new Vector3(1.3f, 0.5f, 1f), 16f)); // derecha
+            planos.Add(new Plano("CloseNoah", new Vector3(-1.5f, 0.5f, 1f), 9f));        // fondo_izquierda
+            planos.Add(new Plano("CloseRoses", new Vector3(1.5f, 0.5f, 1f), 9f));        // fondo_derecha
+        }
+        else
+        {
+            // Closes por punto, para cualquier set
+            planos.Add(new Plano("CloseIzquierda", new Vector3(-1.3f, 0.5f, 1f), 16f));
+            planos.Add(new Plano("CloseCentro", new Vector3(0f, 0.5f, 1f), 16f));
+            planos.Add(new Plano("CloseDerecha", new Vector3(1.3f, 0.5f, 1f), 16f));
+            planos.Add(new Plano("CloseFondo", new Vector3(0f, 0.5f, 1f), 9f));
+        }
+        planos.Add(new Plano("POV", new Vector3(-1.4f, -0.15f, -1f), 30f)); // Oliver mirando desde un lado
+        return planos;
+    }
+
+    // Agrega las cámaras que falten dentro de "Camaras". Regresa los nombres agregados.
+    private static List<string> AgregarPlanos(Transform raiz, string idSet, string nombreCorto)
+    {
+        Transform cont = raiz.Find("Camaras");
+        if (cont == null)
+        {
+            cont = new GameObject("Camaras").transform;
+            cont.SetParent(raiz, false);
+        }
+        SetCapas capas = raiz.GetComponent<SetCapas>();
+        float fovMax = capas != null ? capas.campoDeVision : 35f;
+
+        var agregados = new List<string>();
+        foreach (Plano p in PlanosPara(idSet))
+        {
+            string nombre = $"CM_{nombreCorto}_{p.nombre}";
+            if (cont.Find(nombre) != null) continue;
+            GameObject go = new GameObject(nombre);
+            go.transform.SetParent(cont, false);
+            go.transform.localPosition = p.posicion;
+            CinemachineCamera cm = go.AddComponent<CinemachineCamera>();
+            cm.Lens.FieldOfView = Mathf.Min(p.campoDeVision, fovMax); // nunca abrir más que el set
+            cm.Priority = 0;
+            agregados.Add(nombre);
+        }
+        return agregados;
+    }
+
+    // "Set_TV" -> "TV"
+    private static string NombreCorto(string nombrePrefab)
+    {
+        return nombrePrefab.StartsWith("Set_") ? nombrePrefab.Substring(4) : nombrePrefab;
     }
 
     private static SetCapas.Capa CapaLlena(string nombre, float distancia, Color color, SetCapas.EstiloPlaceholder estilo)
@@ -203,12 +335,7 @@ public static class ConstructorSets
             p.localPosition = posicion;
         }
 
-        Transform contCamaras = new GameObject("Camaras").transform;
-        contCamaras.SetParent(raiz.transform, false);
-        GameObject camGo = new GameObject($"CM_{nombreCorto}_General");
-        camGo.transform.SetParent(contCamaras, false);
-        CinemachineCamera cm = camGo.AddComponent<CinemachineCamera>();
-        cm.Lens.FieldOfView = setCapas.campoDeVision;
+        AgregarPlanos(raiz.transform, id, nombreCorto);
 
         return (raiz, nombrePrefab, temporal);
     }

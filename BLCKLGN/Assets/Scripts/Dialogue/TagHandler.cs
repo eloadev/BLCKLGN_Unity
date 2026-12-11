@@ -20,6 +20,7 @@ using TMPro;
 //                             (con un set 2.5D cargado, #sprite, #hide y #expr
 //                              los maneja el PersonajesSet: ver ese script)
 //   #expr: noah irritacion -> cambia la expresión (sin set: noah_irritacion en el Canvas)
+//   #cam: close_alex       -> cambia de plano de cámara (ver PlanosCamara)
 //   #cg: anomalia_cristal  -> Assets/Art/CG/.../anomalia_cristal
 //   #sfx: aplausos_publico -> Assets/Audio/SFX/.../aplausos_publico
 //   #amb: foro_zumbido     -> Assets/Audio/Ambience/.../foro_zumbido
@@ -58,6 +59,8 @@ public class TagHandler : MonoBehaviour
     [SerializeField] private GestorSets gestorSets;
     [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
     [SerializeField] private PersonajesSet personajesSet;
+    [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
+    [SerializeField] private PlanosCamara planosCamara;
 
     [Header("Audio")]
     [SerializeField] private AudioSource fuenteSFX;
@@ -161,7 +164,12 @@ public class TagHandler : MonoBehaviour
                 case "amb":        CambiarLoop(fuenteAmbiente, valor, biblioteca.Ambiente); break;
                 case "bgm":        CambiarLoop(fuenteMusica, valor, biblioteca.Musica); break;
                 case "wait":       espera = LeerNumero(valor, tag); break;
-                case "cam":        Reenviar(OnCamara, "cam", valor); break;
+                case "cam":
+                    // Con planos de cámara (Sprint 2), #cam cambia de plano; si no, se publica como antes
+                    if (planosCamara == null) planosCamara = FindFirstObjectByType<PlanosCamara>();
+                    if (planosCamara != null) planosCamara.CambiarPlano(valor);
+                    else Reenviar(OnCamara, "cam", valor);
+                    break;
                 case "vfx":        Reenviar(OnVFX, "vfx", valor); break;
                 case "transition": Reenviar(OnTransicion, "transition", valor); break;
                 default:
