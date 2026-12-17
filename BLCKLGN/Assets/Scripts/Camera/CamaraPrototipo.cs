@@ -1,4 +1,5 @@
 using UnityEngine;
+using Unity.Cinemachine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -19,6 +20,9 @@ using UnityEngine.InputSystem;
 //
 // Nota: el dolly (W/S) SÍ cambia el paralaje porque la cámara se mueve.
 // El zoom (Q/E) solo amplía la imagen; no cambia la profundidad.
+//
+// Sprint 2: si la cámara tiene Cinemachine Brain (planos de cámara), este
+// script se apaga solo, porque los dos moverían la cámara a la vez.
 // =====================================================
 [RequireComponent(typeof(Camera))]
 public class CamaraPrototipo : MonoBehaviour
@@ -41,12 +45,30 @@ public class CamaraPrototipo : MonoBehaviour
     private void Start()
     {
         cam = GetComponent<Camera>();
+        CinemachineBrain brain = GetComponent<CinemachineBrain>();
+        if (brain != null && brain.enabled)
+        {
+            Debug.Log("[Sets] CamaraPrototipo se apaga: la cámara tiene Cinemachine Brain y la mueven los planos de cámara.");
+            enabled = false;
+            return;
+        }
         if (set == null) set = FindFirstObjectByType<SetCapas>();
-        if (set == null) Debug.LogError("[Sets] CamaraPrototipo no encontró un SetCapas en la escena.");
+        if (set == null && FindFirstObjectByType<GestorSets>() == null)
+            Debug.LogError("[Sets] CamaraPrototipo no encontró un SetCapas ni un GestorSets en la escena.");
     }
 
     private void Update()
     {
+        // Sprint 2: si hay un GestorSets, sigue al set que esté cargado
+        GestorSets gestor = GestorSets.Instancia;
+        if (gestor != null && gestor.SetActual != null && gestor.SetActual.Capas != null
+            && gestor.SetActual.Capas != set)
+        {
+            set = gestor.SetActual.Capas;
+            desplazamiento = Vector3.zero;
+            cam.fieldOfView = set.campoDeVision;
+        }
+
         if (set == null) return;
         float dt = Time.deltaTime;
         float fovBase = set.campoDeVision;
