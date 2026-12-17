@@ -45,6 +45,7 @@ public class TagHandler : MonoBehaviour
 
     [Header("Imágenes")]
     [SerializeField] private Image fondo;
+    [SerializeField] private TransitionManager transiciones;
     [SerializeField] private Image imagenCG;
     [Tooltip("Objeto con Horizontal Layout Group donde aparecen los personajes")]
     [SerializeField] private Transform contenedorPersonajes;
@@ -64,11 +65,6 @@ public class TagHandler : MonoBehaviour
     [SerializeField] private PlanosCamara planosCamara;
     [Tooltip("Opcional: si está vacío, se busca solo en la escena")]
     [SerializeField] private MovimientosCamara movimientosCamara;
-
-    [Header("Audio")]
-    [SerializeField] private AudioSource fuenteSFX;
-    [SerializeField] private AudioSource fuenteAmbiente;
-    [SerializeField] private AudioSource fuenteMusica;
 
     // Tags que todavía no se implementan aquí. Otros scripts se pueden
     // "suscribir" a estos eventos (cámara, efectos, transiciones, QTE).
@@ -164,8 +160,9 @@ public class TagHandler : MonoBehaviour
                 case "title":      MostrarTitulo(tituloEscena, valor); break;
                 case "act":        MostrarTitulo(tituloActo, valor); break;
                 case "sfx":        TocarSFX(valor); break;
-                case "amb":        CambiarLoop(fuenteAmbiente, valor, biblioteca.Ambiente); break;
-                case "bgm":        CambiarLoop(fuenteMusica, valor, biblioteca.Musica); break;
+                case "amb":        CambiarAmbiente(valor); break;
+                case "bgm":        CambiarMusica(valor); break;
+                case "cut":        DetenerSonido(valor); break;
                 case "wait":       espera = LeerNumero(valor, tag); break;
                 case "cam":
                     // Con planos de cámara (Sprint 2), #cam cambia de plano; si no, se publica como antes
@@ -193,6 +190,7 @@ public class TagHandler : MonoBehaviour
             else Debug.Log("[Tags] QTE detectado (se implementa en el paso 6): " + string.Join(", ", datosQTE));
         }
 
+        if (transiciones != null) transiciones.LimpiarPendiente();
         return espera;
     }
 
@@ -264,7 +262,11 @@ public class TagHandler : MonoBehaviour
     private void CambiarFondo(string id)
     {
         Sprite s = biblioteca.Fondo(id);
-        if (s != null) fondo.sprite = s;
+        if (s != null)
+        {
+            if (transiciones != null) transiciones.PonerFondo(s);
+            else fondo.sprite = s;
+        }
         // Un fondo plano vuelve a tapar al set 2.5D
         fondo.gameObject.SetActive(true);
     }
@@ -282,9 +284,12 @@ public class TagHandler : MonoBehaviour
             return;
         }
 
+        bool cargado = false;
+        if (transiciones != null) transiciones.CambiarConDisolver(() => cargado = gestorSets.CargarSet(id));
+        else cargado = gestorSets.CargarSet(id);
+
         // El Fondo del Canvas se dibuja encima de todo: con un set cargado se oculta
-        if (gestorSets.CargarSet(id) && fondo != null)
-            fondo.gameObject.SetActive(false);
+        if (cargado && fondo != null) fondo.gameObject.SetActive(false);
     }
 
     // #pan, #zoom y #shake (Sprint 2, movimientos de cámara)
@@ -410,25 +415,83 @@ public class TagHandler : MonoBehaviour
     // ----------------------------------------------------
     // AUDIO
     // ----------------------------------------------------
-    private void TocarSFX(string id)
+    // Si falta el AudioManager en la escena, avisa en vez de tronar
+    private bool HayAudio()
     {
-        AudioClip clip = biblioteca.SFX(id);
-        if (clip != null) fuenteSFX.PlayOneShot(clip);
+        if (AudioManager.Instance != null) return true;
+        Debug.LogWarning("[Tags] No hay AudioManager en la escena: no se reproduce el sonido.");
+        return false;
     }
 
-    // Ambiente y música se repiten en loop. "#amb: stop" los detiene.
-    private void CambiarLoop(AudioSource fuente, string id, Func<string, AudioClip> buscar)
+    // "tema_final, 3" -> id = "tema_final", fade = 3, devuelve true
+    // "tema_final"    -> id = "tema_final", fade = 0, devuelve false
+    private bool LeerIdYFade(string valor, out string id, out float fade)
     {
+        int i = valor.IndexOf(',');
+        if (i < 0)
+        {
+            id = valor.Trim();
+            fade = 0f;
+            return false;
+        }
+        id = valor.Substring(0, i).Trim();
+        fade = LeerNumero(valor.Substring(i + 1).Trim(), valor);
+        return true;
+    }
+
+    private void TocarSFX(string id)
+    {
+        if (!HayAudio()) return;
         if (id == "stop")
         {
-            fuente.Stop();
+            AudioManager.Instance.DetenerSFX();
             return;
         }
-        AudioClip clip = buscar(id);
+        AudioClip clip = biblioteca.SFX(id);
+        if (clip != null) AudioManager.Instance.ReproducirSFX(clip);
+    }
+
+    // Música y ambiente se repiten en loop y cambian con fade.
+    // "#bgm: stop" y "#amb: stop" los detienen.
+    private void CambiarMusica(string valor)
+    {
+        if (!HayAudio()) return;
+
+        bool hayFade = LeerIdYFade(valor, out string id, out float fade);
+
+        if (id == "stop")
+        {
+            if (hayFade) AudioManager.Instance.DetenerMusica(fade);
+            else AudioManager.Instance.DetenerMusica();
+            return;
+        }
+
+        AudioClip clip = biblioteca.Musica(id);
         if (clip == null) return;
-        fuente.clip = clip;
-        fuente.loop = true;
-        fuente.Play();
+
+        if (hayFade) AudioManager.Instance.ReproducirMusica(clip, fade);
+        else AudioManager.Instance.ReproducirMusica(clip);
+    }
+
+    private void CambiarAmbiente(string id)
+    {
+        if (!HayAudio()) return;
+        if (id == "stop")
+        {
+            AudioManager.Instance.DetenerAmbiente();
+            return;
+        }
+        AudioClip clip = biblioteca.Ambiente(id);
+        if (clip != null) AudioManager.Instance.ReproducirAmbiente(clip);
+    }
+
+    private void DetenerSonido(string id)
+    {
+        if (!HayAudio()) return;
+        if (id == "all")
+        {
+            AudioManager.Instance.DetenerTodo();
+        }
     }
 
     // ----------------------------------------------------

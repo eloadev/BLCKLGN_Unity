@@ -28,6 +28,7 @@ public class BibliotecaAssets : ScriptableObject
     public string carpetaFondos = "Assets/Art/Backgrounds";
     public string carpetaPersonajes = "Assets/Art/Characters";
     public string carpetaCG = "Assets/Art/CG";
+    public string carpetaSets = "Assets/Art/Sets";
     public string carpetaSFX = "Assets/Audio/SFX";
     public string carpetaAmbiente = "Assets/Audio/Ambience";
     public string carpetaMusica = "Assets/Audio/Music";
@@ -36,12 +37,13 @@ public class BibliotecaAssets : ScriptableObject
     public List<Sprite> fondos = new List<Sprite>();
     public List<Sprite> personajes = new List<Sprite>();
     public List<Sprite> cgs = new List<Sprite>();
+    public List<Sprite> sets = new List<Sprite>();
     public List<AudioClip> sfx = new List<AudioClip>();
     public List<AudioClip> ambiente = new List<AudioClip>();
     public List<AudioClip> musica = new List<AudioClip>();
 
     // Índices nombre -> asset (se arman la primera vez que se buscan)
-    [NonSerialized] private Dictionary<string, Sprite> iFondos, iPersonajes, iCG;
+    [NonSerialized] private Dictionary<string, Sprite> iFondos, iPersonajes, iCG, iSets;
     [NonSerialized] private Dictionary<string, AudioClip> iSFX, iAmbiente, iMusica;
 
     private void OnEnable() => BorrarIndices();
@@ -52,6 +54,7 @@ public class BibliotecaAssets : ScriptableObject
     public Sprite Fondo(string id)     => Buscar(ref iFondos, fondos, id, carpetaFondos);
     public Sprite Personaje(string id) => Buscar(ref iPersonajes, personajes, id, carpetaPersonajes);
     public Sprite CG(string id)        => Buscar(ref iCG, cgs, id, carpetaCG);
+    public Sprite Sets(string id)        => Buscar(ref iSets, sets, id, carpetaSets);
     public AudioClip SFX(string id)      => Buscar(ref iSFX, sfx, id, carpetaSFX);
     public AudioClip Ambiente(string id) => Buscar(ref iAmbiente, ambiente, id, carpetaAmbiente);
     public AudioClip Musica(string id)   => Buscar(ref iMusica, musica, id, carpetaMusica);
@@ -102,7 +105,7 @@ public class BibliotecaAssets : ScriptableObject
 
     private void BorrarIndices()
     {
-        iFondos = iPersonajes = iCG = null;
+        iFondos = iPersonajes = iCG = iSets = null;
         iSFX = iAmbiente = iMusica = null;
     }
 
@@ -116,6 +119,7 @@ public class BibliotecaAssets : ScriptableObject
         fondos     = BuscarEn<Sprite>(carpetaFondos, "t:Sprite");
         personajes = BuscarEn<Sprite>(carpetaPersonajes, "t:Sprite");
         cgs        = BuscarEn<Sprite>(carpetaCG, "t:Sprite");
+        sets       = BuscarEn<Sprite>(carpetaSets, "t:Sprite");
         sfx        = BuscarEn<AudioClip>(carpetaSFX, "t:AudioClip");
         ambiente   = BuscarEn<AudioClip>(carpetaAmbiente, "t:AudioClip");
         musica     = BuscarEn<AudioClip>(carpetaMusica, "t:AudioClip");
@@ -124,7 +128,7 @@ public class BibliotecaAssets : ScriptableObject
         UnityEditor.EditorUtility.SetDirty(this);
 
         Debug.Log($"[Assets] Biblioteca actualizada: {fondos.Count} fondos, {personajes.Count} personajes, " +
-                  $"{cgs.Count} CG, {sfx.Count} SFX, {ambiente.Count} ambientes, {musica.Count} músicas.");
+                  $"{cgs.Count} CG, {sfx.Count}  Sets, {sets.Count} SFX, {ambiente.Count} ambientes, {musica.Count} músicas.");
     }
 
     private static List<T> BuscarEn<T>(string carpeta, string filtro) where T : Object

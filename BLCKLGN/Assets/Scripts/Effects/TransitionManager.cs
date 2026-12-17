@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Globalization;
 using UnityEngine;
@@ -14,31 +15,40 @@ using UnityEngine.UI;
 //   #transition: fade_negro           fade a negro (se queda negra)
 //   #transition: fade_negro, 2.5      igual, con duración en segundos
 //   #transition: salir_negro, 1.5     fade de negro a la imagen
-//   #transition: disolver             crossfade entre el fondo actual y el siguiente #bg
+//   #transition: disolver             crossfade entre lo que se ve y el siguiente #set (o #bg)
+//   #transition: fade                 igual que disolver
 //   #transition: disolver_humo        igual, pero más lento
 //
 // REGLAS:
-//   - "disolver" actúa sobre el siguiente #bg de la MISMA línea.
-//     Si no hay #bg, no pasa nada (se descarta al terminar la línea).
-//   - El corte seco es simplemente NO hacer transición: un #bg normal
-//     cambia el fondo de golpe.
-//   - Mientras corre una transición, EnTransicion = true. El InkManager
-//     debe consultarlo para no avanzar el diálogo.
+//   - "disolver" actúa sobre el siguiente #set (o #bg) de la MISMA línea,
+//     y el #transition va ANTES que el #set. Si no hay #set ni #bg, se descarta.
+//   - Con #set: se toma una foto de lo que ve la cámara (set y personajes,
+//     sin la UI), se pone encima y se desvanece mientras el set nuevo ya está debajo.
+//   - Con #bg (fondo plano del Canvas): el fondo viejo se desvanece encima del nuevo.
+//   - El corte seco es NO hacer transición: un #set o #bg normal cambia de golpe.
+//   - Mientras corre una transición, EnTransicion = true y el InkManager no avanza.
 //
 // MONTAJE EN LA ESCENA (todo dentro del Canvas):
-//   - fondo            : el mismo Image que ya usa el TagHandler
-//   - fondoSaliente    : copia del Image de fondo (mismo tamaño y anclas),
-//                        colocada justo ARRIBA del fondo y DEBAJO de los personajes
+//   - captura          : RawImage estirado a pantalla completa, desactivado, justo
+//                        encima de FondoSaliente y DEBAJO de ContenedorPersonajes y la UI
+//   - fondo            : (opcional, para #bg) el Image de fondo que usa el TagHandler
+//   - fondoSaliente    : (opcional, para #bg) copia de fondo, encima de él
 //   - negro            : Image negro a pantalla completa, con CanvasGroup,
-//                        como ÚLTIMO hijo del Canvas (encima de todo)
+//                        después de CajaDialogo y antes de los títulos
 // =====================================================
 public class TransitionManager : MonoBehaviour
 {
     [Header("Referencias")]
     [SerializeField] private TagHandler tagHandler;
+    [SerializeField] private CanvasGroup negro;
+
+    [Header("Cambio de set 2.5D (#set)")]
+    [Tooltip("RawImage a pantalla completa, desactivado. Muestra la foto del set anterior mientras se desvanece")]
+    [SerializeField] private RawImage captura;
+
+    [Header("Fondo plano del Canvas (#bg) — opcional")]
     [SerializeField] private Image fondo;
     [SerializeField] private Image fondoSaliente;
-    [SerializeField] private CanvasGroup negro;
 
     [Header("Duraciones por defecto (segundos)")]
     [SerializeField, Min(0.05f)] private float duracionFadeNegro = 1.5f;
@@ -48,6 +58,7 @@ public class TransitionManager : MonoBehaviour
     private int transicionesActivas;
     private Coroutine fadeNegroActivo;
     private Coroutine disolverActivo;
+    private RenderTexture fotoActual;
 
     private bool disolverPendiente;
     private float duracionPendiente;
@@ -57,6 +68,11 @@ public class TransitionManager : MonoBehaviour
 
     private void Awake()
     {
+        if (captura != null)
+        {
+            captura.raycastTarget = false;
+            captura.gameObject.SetActive(false);
+        }
         if (fondoSaliente != null)
         {
             fondoSaliente.raycastTarget = false;
@@ -67,8 +83,7 @@ public class TransitionManager : MonoBehaviour
             negro.alpha = 0f;
             negro.blocksRaycasts = false;
         }
-        if (fondo == null || fondoSaliente == null || negro == null)
-            Debug.LogError("[Transiciones] Faltan referencias en el TransitionManager (fondo, fondoSaliente o negro).");
+        else Debug.LogError("[Transiciones] Falta asignar Negro (con Canvas Group) en el TransitionManager.");
     }
 
     private void OnEnable()
@@ -103,6 +118,7 @@ public class TransitionManager : MonoBehaviour
             case "salir_negro":
                 IrANegro(0f, duracion > 0f ? duracion : duracionFadeNegro);
                 break;
+            case "disolver":
             case "fade":
                 disolverPendiente = true;
                 duracionPendiente = duracion > 0f ? duracion : duracionDisolver;
@@ -117,10 +133,76 @@ public class TransitionManager : MonoBehaviour
         }
     }
 
-    // El TagHandler llama esto en vez de "fondo.sprite = s"
+    // ----------------------------------------------------
+    // #set: el TagHandler envuelve aquí la carga del set.
+    // "cambio" carga el set y regresa true si se cargó.
+    // ----------------------------------------------------
+    public void CambiarConDisolver(Func<bool> cambio)
+    {
+        if (!disolverPendiente)
+        {
+            cambio();
+            return;
+        }
+        disolverPendiente = false;
+
+        if (captura == null)
+        {
+            Debug.LogWarning("[Transiciones] Falta asignar Captura (RawImage) en el TransitionManager: el set cambia de golpe.");
+            cambio();
+            return;
+        }
+
+        DetenerDisolver();
+        RenderTexture foto = TomarFoto();
+        if (foto == null)
+        {
+            cambio();
+            return;
+        }
+
+        // Si el set no se pudo cargar (ID mal escrito), no hay nada que mezclar
+        if (!cambio())
+        {
+            RenderTexture.ReleaseTemporary(foto);
+            return;
+        }
+
+        fotoActual = foto;
+        captura.texture = foto;
+        captura.color = Color.white;
+        captura.gameObject.SetActive(true);
+        disolverActivo = StartCoroutine(Disolver(captura, duracionPendiente));
+    }
+
+    // Foto de lo que ve la cámara (set y personajes), sin la UI del Canvas
+    private RenderTexture TomarFoto()
+    {
+        Camera cam = Camera.main;
+        if (cam == null)
+        {
+            Debug.LogWarning("[Transiciones] No hay Main Camera: no se puede tomar la foto para el disolver.");
+            return null;
+        }
+
+        RenderTexture rt = RenderTexture.GetTemporary(Screen.width, Screen.height, 24);
+        RenderTexture previo = cam.targetTexture;
+        cam.targetTexture = rt;
+        cam.Render();
+        cam.targetTexture = previo;
+        return rt;
+    }
+
+    // ----------------------------------------------------
+    // #bg: el TagHandler llama esto en vez de "fondo.sprite = s"
+    // ----------------------------------------------------
     public void PonerFondo(Sprite nuevo)
     {
-        if (!disolverPendiente || fondo.sprite == null)
+        if (fondo == null) return;
+
+        bool sePuedeDisolver = disolverPendiente && fondoSaliente != null &&
+                               fondo.sprite != null && fondo.gameObject.activeInHierarchy;
+        if (!sePuedeDisolver)
         {
             fondo.sprite = nuevo; // corte seco
             return;
@@ -135,7 +217,7 @@ public class TransitionManager : MonoBehaviour
         fondoSaliente.gameObject.SetActive(true);
         fondo.sprite = nuevo;
 
-        disolverActivo = StartCoroutine(Disolver(duracionPendiente));
+        disolverActivo = StartCoroutine(Disolver(fondoSaliente, duracionPendiente));
     }
 
     // El TagHandler lo llama al terminar cada línea
@@ -148,13 +230,17 @@ public class TransitionManager : MonoBehaviour
     {
         DetenerFadeNegro();
         DetenerDisolver();
-        negro.alpha = 0f;
-        negro.blocksRaycasts = false;
+        if (negro != null)
+        {
+            negro.alpha = 0f;
+            negro.blocksRaycasts = false;
+        }
         disolverPendiente = false;
     }
 
     private void PonerNegroInstantaneo()
     {
+        if (negro == null) return;
         DetenerFadeNegro();
         negro.alpha = 1f;
         negro.blocksRaycasts = true;
@@ -162,6 +248,7 @@ public class TransitionManager : MonoBehaviour
 
     private void IrANegro(float objetivo, float duracion)
     {
+        if (negro == null) return;
         DetenerFadeNegro();
         fadeNegroActivo = StartCoroutine(FadeNegro(objetivo, duracion));
     }
@@ -186,7 +273,8 @@ public class TransitionManager : MonoBehaviour
         transicionesActivas--;
     }
 
-    private IEnumerator Disolver(float duracion)
+    // Desvanece una imagen (la foto del set o el fondo viejo) y la apaga
+    private IEnumerator Disolver(Graphic imagen, float duracion)
     {
         transicionesActivas++;
 
@@ -194,13 +282,14 @@ public class TransitionManager : MonoBehaviour
         while (t < duracion)
         {
             t += Time.unscaledDeltaTime;
-            Color c = fondoSaliente.color;
-            c.a = 1f - (t / duracion);
-            fondoSaliente.color = c;
+            Color c = imagen.color;
+            c.a = Mathf.Clamp01(1f - (t / duracion));
+            imagen.color = c;
             yield return null;
         }
 
-        fondoSaliente.gameObject.SetActive(false);
+        imagen.gameObject.SetActive(false);
+        LiberarFoto();
         disolverActivo = null;
         transicionesActivas--;
     }
@@ -221,9 +310,21 @@ public class TransitionManager : MonoBehaviour
         if (disolverActivo == null) return;
         StopCoroutine(disolverActivo);
         disolverActivo = null;
-        fondoSaliente.gameObject.SetActive(false);
+        if (fondoSaliente != null) fondoSaliente.gameObject.SetActive(false);
+        if (captura != null) captura.gameObject.SetActive(false);
+        LiberarFoto();
         transicionesActivas--;
     }
+
+    private void LiberarFoto()
+    {
+        if (fotoActual == null) return;
+        if (captura != null) captura.texture = null;
+        RenderTexture.ReleaseTemporary(fotoActual);
+        fotoActual = null;
+    }
+
+    private void OnDestroy() => LiberarFoto();
 
     // "fade_negro, 2.5" -> nombre = "fade_negro", duración = 2.5
     // "disolver"        -> nombre = "disolver",   duración = 0 (usa la por defecto)
