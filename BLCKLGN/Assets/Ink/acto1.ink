@@ -39,9 +39,11 @@
 // Corte directo al escenario del programa
 #transition: corte_directo
 #set: tv
-#sfx: aplausos_publico
-#sprite: presentador centro sonrisa
+#amb: stop
+@entrada_presentador #sfx: aplausos_publico #sprite: presentador centro sonrisa #wait: 3.0 
+@adios_aplausos #sfx: stop
 —¡Señoras y señores, lo prometido es deuda! Por primera vez en la ciudad, arrancando su gira mundial con el álbum VoidStars… ¡Con ustedes, BLACK LAGOON! #speaker: presentador
+
 
 // Paneo hacia la entrada del set: entran Alex, Bennedict y Noah con arrogancia
 @entrada_banda #sfx: ovacion #pan: entrada 2 #sprite: presentador derecha #wait: 2
@@ -112,7 +114,7 @@
 @caos_staff #amb: gritos_staff #sfx: risa_roses #sfx: encendedor #wait: 1.5
 // Cierre: la cámara cierra el encuadre dejando solo a los cuatro.
 // Bennedict saca un espejo de mano (pose pendiente de Arte).
-@cierre_escena #hide: presentador #cam: medio 2 #expr: roses risa #expr: alex fumando #expr: bennedict neutral #wait: 2.5
+@cierre_escena #hide: presentador #cam: medio 2 #expr: roses risa #expr: alex fumando #expr: bennedict neutral #wait: 5.5
 -> a1_2_reunion
 
 
@@ -121,7 +123,8 @@
 // -----------------------------------------------------
 === a1_2_reunion ===
 // Punto estático de la sala: la mesa con el periódico en primera plana (primer plano del set)
-#transition: disolver
+#cut: all
+#transition: fade, 1.5
 #set: mansion
 #cam: medio
 #pan: abajo 0

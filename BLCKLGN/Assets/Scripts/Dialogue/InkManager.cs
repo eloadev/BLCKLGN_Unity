@@ -40,6 +40,9 @@ public class InkManager : MonoBehaviour
     [Header("Tags")]
     [SerializeField] private TagHandler tagHandler;
 
+    [Header("Transiciones")]
+    [SerializeField] private TransitionManager transiciones;
+
     [Header("UI de diálogo")]
     [SerializeField] private TMP_Text textoDialogo;
     [Tooltip("El componente EfectoMaquinaEscribir que está en TextoDialogo")]
@@ -132,6 +135,7 @@ public class InkManager : MonoBehaviour
     public void Avanzar()
     {
         if (story == null || esperandoEleccion || bloqueado) return;
+        if (transiciones != null && transiciones.EnTransicion) return;
 
         // Clic a media línea: la completamos en vez de saltar
         if (maquinaEscribir.EstaEscribiendo)
@@ -156,7 +160,8 @@ public class InkManager : MonoBehaviour
         if (linea.StartsWith("@"))
         {
             maquinaEscribir.Limpiar();
-            if (espera > 0f) StartCoroutine(AvanzarDespuesDe(espera));
+            bool hayTransicion = transiciones != null && transiciones.EnTransicion;
+            if (espera > 0f || hayTransicion) StartCoroutine(AvanzarDespuesDe(espera));
             else Avanzar();
             return;
         }
@@ -171,7 +176,9 @@ public class InkManager : MonoBehaviour
     private IEnumerator AvanzarDespuesDe(float segundos)
     {
         bloqueado = true;
-        yield return new WaitForSeconds(segundos);
+        if (segundos > 0f) yield return new WaitForSeconds(segundos);
+        if (transiciones != null)
+            yield return new WaitUntil(() => !transiciones.EnTransicion);
         bloqueado = false;
         Avanzar();
     }
